@@ -3,7 +3,9 @@ package io.github.l0gic0l.artifacts.watch
 import android.content.Context
 import android.os.Build
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
+import io.github.muntashirakon.adb.AdbStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.math.BigInteger
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bouncycastle.asn1.ASN1EncodableVector
 import org.bouncycastle.asn1.ASN1Integer
 import org.bouncycastle.asn1.DERBitString
@@ -51,31 +54,59 @@ class LibAdb(context: Context) : Adb {
         if (!opened) throw IOException("The watch did not answer")
     }
 
-    override suspend fun shell(command: String) = blocking("The watch stopped answering") {
-        manager.openStream("exec:$command").use { stream -> stream.openInputStream().readBytes().decodeToString() }
+    override suspend fun shell(command: String): String {
+        val stream = open(command)
+        return blocking(SILENT) { stream.use { answer(it) } }
     }
 
-    override suspend fun send(command: String, input: File, onProgress: (Long) -> Unit) = blocking("The watch stopped answering") {
-        manager.openStream("exec:$command").use { stream ->
-            try {
-                // One packet at a time: the next may only go once the watch has confirmed the last.
-                val packet = ByteArray(minOf(64 * 1024, manager.adbConnection!!.maxData))
-                var sent = 0L
-                input.inputStream().use { file ->
-                    while (true) {
-                        val n = file.read(packet)
-                        if (n < 0) break
-                        stream.write(packet, 0, n)
-                        sent += n
-                        onProgress(sent)
+    override suspend fun send(command: String, input: File, onProgress: (Long) -> Unit): String {
+        val stream = open(command)
+        return blocking(SILENT) {
+            stream.use {
+                try {
+                    // One packet at a time: the next may only go once the watch has confirmed the last.
+                    val packet = ByteArray(minOf(64 * 1024, manager.adbConnection!!.maxData))
+                    var sent = 0L
+                    input.inputStream().use { file ->
+                        while (true) {
+                            val n = file.read(packet)
+                            if (n < 0) break
+                            stream.write(packet, 0, n)
+                            sent += n
+                            onProgress(sent)
+                        }
                     }
+                } catch (e: IOException) {
+                    // A refusal closes the way in before all is sent. The reason can still be read.
+                    if (!stream.isClosed || !manager.isConnected) throw e
                 }
-            } catch (e: IOException) {
-                // A refusal closes the way in before all is sent. The reason can still be read.
-                if (!manager.isConnected) throw e
+                answer(stream)
             }
-            stream.openInputStream().readBytes().decodeToString()
         }
+    }
+
+    /** Starts [command]. The library can miss an answer that comes at once, and would then wait for ever. */
+    private suspend fun open(command: String): AdbStream {
+        repeat(2) {
+            withTimeoutOrNull(OPEN_MS) { blocking(SILENT) { manager.openStream("exec:$command") } }?.let { return it }
+        }
+        throw IOException(SILENT)
+    }
+
+    /** All that comes until the watch closes [stream], for which the library has an exception, not an end. */
+    private fun answer(stream: AdbStream): String {
+        val all = ByteArrayOutputStream()
+        val part = ByteArray(16 * 1024)
+        while (true) {
+            val n = try {
+                stream.read(part, 0, part.size)
+            } catch (e: IOException) {
+                if (stream.isClosed && manager.isConnected) break
+                throw e
+            }
+            if (n > 0) all.write(part, 0, n) else if (stream.isClosed) break
+        }
+        return all.toByteArray().decodeToString()
     }
 
     override fun close() {
@@ -100,6 +131,9 @@ class LibAdb(context: Context) : Adb {
     }
 
     private companion object {
+        const val OPEN_MS = 10_000L
+        const val SILENT = "The watch stopped answering"
+
         /** The stored key and certificate, or new ones the first time. */
         fun identity(dir: File): Pair<PrivateKey, Certificate> {
             val key = File(dir, "key")
