@@ -8,12 +8,14 @@ fail() { echo "::error::$(tr '\n' ' ' <<<"$*" | cut -c1-3000)"; exit 1; }
 curl -sfL -o radar.apk https://github.com/L0GIC0L/material-radar/releases/download/1.2.0/material-radar-wear-1.2.0.1.apk
 adb push radar.apk /data/local/tmp/radar.apk
 adb shell chmod 644 /data/local/tmp/radar.apk
+# A watch stays out of the Wi-Fi by itself while it has another way online. AndroidWifi is the emulator's own network.
 adb shell svc wifi enable
-for _ in $(seq 30); do
+for i in $(seq 45); do
+  [ $((i % 10)) != 1 ] || adb shell cmd wifi connect-network AndroidWifi open || true
   bssid=$(adb shell cmd wifi status | grep -oE 'BSSID: [0-9a-f:]{17}' | head -n 1 | cut -d' ' -f2) && [ -n "$bssid" ] && break
   sleep 2
 done
-[ -n "${bssid:-}" ] || fail "no Wi-Fi: $(adb shell cmd wifi status)"
+[ -n "${bssid:-}" ] || fail "no Wi-Fi: $(adb shell cmd wifi status) ### $(adb shell cmd wifi list-scan-results) ### $(adb logcat -d | grep -iE "wifi|wlan" | tail -n 25)"
 # Wireless debugging only stays on in a network that is allowed, so it is allowed right after Android has asked.
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global adb_wifi_enabled 1
