@@ -1,0 +1,3 @@
+Easier on the eye, and clearer for someone who opens it for the first time.
+
+Installed apps show their own icon. On an unfolded phone the updates and the watch stand beside the list of apps. The first visit says what to do, and a missing connection is explained in plain words.

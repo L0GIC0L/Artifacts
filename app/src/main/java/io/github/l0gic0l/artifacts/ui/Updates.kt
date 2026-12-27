@@ -1,6 +1,7 @@
 package io.github.l0gic0l.artifacts.ui
 
 import android.content.Intent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,7 +18,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.l0gic0l.artifacts.install.AppRow
 import io.github.l0gic0l.artifacts.install.AppUpdate
+import io.github.l0gic0l.artifacts.ui.components.WavyProgress
 import io.github.l0gic0l.artifacts.ui.expressive.Badge
 import io.github.l0gic0l.artifacts.ui.expressive.ShapeBadge
 import io.github.l0gic0l.artifacts.ui.theme.corner
@@ -79,11 +80,14 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
     val blocked = updates.blocked.size
     var replacing by remember { mutableStateOf<AppUpdate?>(null) }
     val pending = running != null || count + blocked > 0
+    // This app is always there. Someone who has none of the others yet has nothing that could be up to date.
+    val own = LocalContext.current.packageName
+    val newcomer = updates.apps.isNotEmpty() && updates.apps.none { it.installed != null && (it.watch || it.packageName != own) }
     Surface(shape = corner(24.dp), color = if (pending) scheme.secondaryContainer else scheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ShapeBadge(
-                    if (pending || updates.checking) AppIcons.InstallMobile else Icons.Default.Check, Badge.PUFFY,
+                    if (pending || updates.checking || newcomer) AppIcons.InstallMobile else Icons.Default.Check, Badge.PUFFY,
                     if (pending) scheme.primary else scheme.primaryContainer, if (pending) scheme.onPrimary else scheme.onPrimaryContainer,
                     active = running != null || updates.checking,
                 )
@@ -97,6 +101,7 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
                             blocked == 1 -> "1 app to replace"
                             blocked > 1 -> "$blocked apps to replace"
                             updates.checking -> "Checking for updates"
+                            newcomer -> "Pick an app to install"
                             else -> "Your apps are up to date"
                         },
                         style = MaterialTheme.typography.titleMedium,
@@ -106,6 +111,7 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
                         when {
                             running != null -> "${running.index} of ${running.count} · ${running.step}"
                             count + blocked > 0 -> updates.ready.ifEmpty { updates.blocked }.joinToString { "${it.label} ${it.to}" }
+                            newcomer -> "Android may ask you to allow it the first time. Updates show up here later"
                             else -> "Compares installed apps with their latest releases"
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -115,14 +121,10 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
                 if (running != null) IconButton(onClick = onCancel) { Icon(Icons.Default.Close, "Stop updating") }
             }
             if (running != null) {
-                if (running.fraction != null && running.step != "installing") {
-                    LinearProgressIndicator(progress = { running.fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
+                WavyProgress(running.fraction.takeIf { running.step != "installing" })
             }
             updates.limitedUntil?.let {
-                Text("GitHub answers no more questions until ${clock(it)}, so newer releases may be missing.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text("Checked too often for now. Newer releases may be missing until ${clock(it)}.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
             if (updates.unreadable > 0) {
                 Text(

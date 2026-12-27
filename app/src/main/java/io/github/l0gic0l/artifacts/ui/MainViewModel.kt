@@ -35,6 +35,7 @@ import io.github.l0gic0l.artifacts.watch.WatchFinder
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.net.UnknownHostException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -667,7 +668,7 @@ private const val SEARCH_MS = 12_000L
 private val WATCH_ABIS = listOf("arm64-v8a", "armeabi-v7a")
 
 private fun Throwable.friendly(): String = when (this) {
-    is RateLimitException -> "GitHub answers no more questions until ${clock(until)}."
+    is RateLimitException -> "Checked too often for now. It works again at ${clock(until)}."
     is GitHubException -> when (code) {
         401 -> "GitHub rejected the token (401). Check it hasn't expired."
         403 -> "Access denied (403). The token needs Actions: read, or the rate limit was hit."
@@ -675,6 +676,7 @@ private fun Throwable.friendly(): String = when (this) {
         410 -> "This artifact has expired (410)."
         else -> "GitHub error $code"
     }
+    is UnknownHostException -> "No connection. Check the internet and try again."
     is IOException -> "Network error: ${message ?: javaClass.simpleName}"
     else -> message ?: javaClass.simpleName
 }
