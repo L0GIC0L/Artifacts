@@ -21,6 +21,11 @@ done
 [ -n "${bssid:-}" ] || fail "no Wi-Fi: $(adb shell cmd wifi status) ### $(adb shell cmd wifi list-scan-results) ### $(adb logcat -d | grep -iE "wifi|wlan" | tail -n 25)"
 adb unroot && adb wait-for-device && sleep 3
 [ "$(adb shell id -u | tr -d '\r')" = 2000 ] || fail "still root"
+# Joined is not yet online: its address and DNS come a moment later, and one of the tests asks GitHub.
+for i in $(seq 30); do
+  [[ "$(adb shell ping -c 1 -W 2 api.github.com 2>&1 || true)" != PING* ]] || break
+  sleep 2
+done
 # Wireless debugging only stays on in a network that is allowed, so it is allowed right after Android has asked.
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global adb_wifi_enabled 1
