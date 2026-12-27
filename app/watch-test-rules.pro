@@ -7,3 +7,8 @@
 -keep class kotlinx.coroutines.** { *; }
 -keep class androidx.tracing.** { *; }
 -dontwarn **
+# The test and what runs it.
+-keep class **Test { *; }
+-keep class org.junit.** { *; }
+-keep class junit.** { *; }
+-keep class androidx.test.** { *; }

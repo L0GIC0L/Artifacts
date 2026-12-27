@@ -43,7 +43,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (watchTest) proguardFiles("watch-test-rules.pro")
+            if (watchTest) {
+                proguardFiles("watch-test-rules.pro")
+                testProguardFiles("watch-test-rules.pro")
+            }
             signingConfig = if (keystorePath != null) {
                 signingConfigs.getByName("shared")
             } else {
