@@ -1,0 +1,5 @@
+Every released app in one list: install, update or open it with one tap. No token is needed any more, so anyone can use it.
+
+Apps for a watch with Wear OS go onto it over Wi-Fi, straight from the phone: pair once with the code on the watch, and Update all covers it from then on.
+
+Test builds and private repositories still need a token, under Settings, GitHub.

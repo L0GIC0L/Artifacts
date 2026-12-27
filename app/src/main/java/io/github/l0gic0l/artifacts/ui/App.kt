@@ -83,6 +83,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.l0gic0l.artifacts.data.Artifact
 import io.github.l0gic0l.artifacts.data.Repo
@@ -92,6 +93,7 @@ import io.github.l0gic0l.artifacts.ui.adaptive.HingeSplit
 import io.github.l0gic0l.artifacts.ui.adaptive.currentFold
 import io.github.l0gic0l.artifacts.ui.adaptive.rememberFold
 import io.github.l0gic0l.artifacts.ui.expressive.Badge
+import io.github.l0gic0l.artifacts.ui.expressive.ConnectedChoice
 import io.github.l0gic0l.artifacts.ui.expressive.RollingText
 import io.github.l0gic0l.artifacts.ui.expressive.ShapeBadge
 import io.github.l0gic0l.artifacts.ui.expressive.TabPages
@@ -108,12 +110,24 @@ import java.time.Instant
 fun App(vm: MainViewModel, fold: Fold = rememberFold()) {
     val s by vm.state.collectAsStateWithLifecycle()
     val prefs by vm.look.collectAsStateWithLifecycle()
+    val pairing = s.watch.pairing
     AppLook(prefs, fold) {
         when {
             s.loadingSettings -> Surface(Modifier.fillMaxSize()) {}
-            s.token.isBlank() -> TokenScreen(s, vm::saveToken)
+            s.signingIn -> {
+                BackHandler { vm.signIn(false) }
+                TokenScreen(s, vm::saveToken)
+            }
+            pairing != null -> {
+                BackHandler { vm.stopPairing() }
+                PairScreen(pairing, vm::pairWatch, vm::connectWatchAt, vm::stopPairing)
+            }
             else -> {
                 ConfirmUpdates(vm.confirm, vm::confirmShown)
+                LifecycleResumeEffect(vm) {
+                    vm.resumed()
+                    onPauseOrDispose {}
+                }
                 MainScreen(s, prefs, vm)
             }
         }
@@ -141,8 +155,8 @@ private fun TokenScreen(s: UiState, onSave: (String) -> Unit) {
                 ShapeBadge(AppIcons.Key, Badge.PUFFY, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, size = 80.dp, active = s.validating)
                 Text("Connect GitHub", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    "Paste a personal access token. A fine-grained token needs " +
-                        "Repository access: All repositories, with Actions: Read and Metadata: Read. " +
+                    "Only needed for private repositories and for test builds. Paste a personal access token. A fine-grained token needs " +
+                        "Repository access: All repositories, with Actions: Read, Contents: Read and Metadata: Read. " +
                         "A classic token needs the repo scope.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -187,6 +201,7 @@ private fun MainScreen(s: UiState, prefs: UiPrefs, vm: MainViewModel) {
     /** The page of Settings that is open, if any. */
     var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    var askOwner by rememberSaveable { mutableStateOf(false) }
     // The lists keep their place while Settings are open.
     val places = rememberSaveableStateHolder()
     TabPages(if (showSettings) 1 else 0) { at ->
@@ -201,13 +216,14 @@ private fun MainScreen(s: UiState, prefs: UiPrefs, vm: MainViewModel) {
                     open = settingsPage,
                     onOpen = { settingsPage = it },
                     onAbout = { showAbout = true },
-                    more = listOf(installPage(s, vm), accountPage(s, vm)),
+                    more = listOf(installPage(s, vm), accountPage(s, vm) { askOwner = true }),
                     onBack = { showSettings = false },
                 )
             }
         }
     }
     if (showAbout) AboutDialog { showAbout = false }
+    if (askOwner) OwnerDialog(s.owner, vm::setOwner) { askOwner = false }
 }
 
 @Composable
@@ -215,7 +231,7 @@ private fun Repositories(s: UiState, vm: MainViewModel, onSettings: () -> Unit) 
     val fold = currentFold()
     val detail: @Composable () -> Unit = {
         val repo = s.selected
-        if (repo == null) EmptyDetail() else ArtifactPane(s, repo, vm, showBack = false)
+        if (repo == null) EmptyDetail(if (s.signedIn) "Pick a repository" else "Released by ${s.owner}") else ArtifactPane(s, repo, vm, showBack = false)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val twoPane = maxWidth >= 600.dp
@@ -259,7 +275,7 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             MediumFlexibleTopAppBar(
-                title = { Text("Repositories", fontWeight = FontWeight.Bold) },
+                title = { Text(if (s.shownTab == Tab.APPS) "Apps" else "Repositories", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
@@ -281,7 +297,7 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                     OutlinedTextField(
                         value = s.query,
                         onValueChange = vm::setQuery,
-                        placeholder = { Text("Search repositories") },
+                        placeholder = { Text(if (s.shownTab == Tab.APPS) "Search apps" else "Search repositories") },
                         leadingIcon = { Icon(Icons.Default.Search, null) },
                         trailingIcon = {
                             if (s.query.isNotEmpty()) {
@@ -293,46 +309,52 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     )
                 }
-                item {
-                    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(
-                            selected = s.hideEmpty,
-                            onClick = { vm.setHideEmpty(!s.hideEmpty) },
-                            label = { Text("Only with artifacts") },
-                            leadingIcon = if (s.hideEmpty) {
-                                { Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }
-                            } else null,
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        if (s.scanning) {
-                            Text(
-                                "Scanning ${s.counts.size}/${s.repos.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    if (s.scanning) {
-                        LinearProgressIndicator(
-                            progress = { s.counts.size.toFloat() / s.repos.size },
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        )
+                if (s.signedIn) {
+                    item(key = "tabs") {
+                        ConnectedChoice(Tab.entries.map { it.label }, s.shownTab.ordinal, Modifier.padding(bottom = 8.dp)) { vm.setTab(Tab.entries[it]) }
                     }
                 }
                 s.reposError?.let { item { ErrorCard(it, vm::loadRepos) } }
-                if (s.repos.isNotEmpty() && s.query.isBlank()) {
-                    item(key = "updates") { UpdatesCard(s.updates, vm::updateAll, vm::replace, vm::stopUpdating, Modifier.animateItem().padding(bottom = 10.dp)) }
-                }
-                itemsIndexed(s.visibleRepos, key = { _, repo -> repo.id }) { i, repo ->
-                    RepoCard(repo, s.counts[repo.id], i, s.visibleRepos.size, selected = repo.id == s.selected?.id, Modifier.animateItem().arriving(i)) { vm.select(repo) }
-                }
-                if (!s.loadingRepos && !s.scanning && s.visibleRepos.isEmpty() && s.reposError == null) {
+                if (s.shownTab == Tab.APPS) {
+                    apps(s, vm)
+                } else {
                     item {
-                        Text(
-                            if (s.hideEmpty) "No repositories with artifacts." else "No repositories.",
-                            modifier = Modifier.padding(24.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(
+                                selected = s.hideEmpty,
+                                onClick = { vm.setHideEmpty(!s.hideEmpty) },
+                                label = { Text("Only with artifacts") },
+                                leadingIcon = if (s.hideEmpty) {
+                                    { Icon(Icons.Default.Check, null, Modifier.size(18.dp)) }
+                                } else null,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            if (s.scanning) {
+                                Text(
+                                    "Scanning ${s.counts.size}/${s.repos.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (s.scanning) {
+                            LinearProgressIndicator(
+                                progress = { s.counts.size.toFloat() / s.repos.size },
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            )
+                        }
+                    }
+                    itemsIndexed(s.visibleRepos, key = { _, repo -> repo.id }) { i, repo ->
+                        RepoCard(repo, s.counts[repo.id], i, s.visibleRepos.size, selected = repo.id == s.selected?.id, Modifier.animateItem().arriving(i)) { vm.select(repo) }
+                    }
+                    if (!s.loadingRepos && !s.scanning && s.visibleRepos.isEmpty() && s.reposError == null) {
+                        item {
+                            Text(
+                                if (s.hideEmpty) "No repositories with artifacts." else "No repositories.",
+                                modifier = Modifier.padding(24.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -554,7 +576,7 @@ private fun ArtifactCard(
 }
 
 @Composable
-private fun EmptyDetail() {
+private fun EmptyDetail(text: String) {
     Surface(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxSize(),
@@ -563,7 +585,7 @@ private fun EmptyDetail() {
         ) {
             ShapeBadge(AppIcons.Package, Badge.PUFFY, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, size = 88.dp)
             Spacer(Modifier.height(12.dp))
-            Text("Pick a repository", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -590,9 +612,9 @@ private fun AboutDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("About Artifacts") },
-        text = { Text("Lists your GitHub repositories, shows what their Actions have built, and installs the APKs. Your token stays on this phone.") },
+        text = { Text("Installs and updates the apps that a GitHub account has released, on this phone and on a watch. With a token it also shows what the account's Actions have built. The token stays on this phone.") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        dismissButton = { TextButton(onClick = { runCatching { links.openUri("https://github.com/L0GIC0L/Viber") } }) { Text("Source code") } },
+        dismissButton = { TextButton(onClick = { runCatching { links.openUri("https://github.com/L0GIC0L/Artifacts") } }) { Text("Source code") } },
     )
 }
 

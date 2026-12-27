@@ -6,12 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.IntentSender
-import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
-import io.github.l0gic0l.artifacts.data.ApkId
 import io.github.l0gic0l.artifacts.data.ReleaseAsset
 import io.github.l0gic0l.artifacts.data.sha256
 import kotlinx.coroutines.Dispatchers
@@ -20,15 +19,18 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.resume
 
-/** An installed app whose latest release is newer. */
+/** A release to install, over an older version or as a new app. */
 data class AppUpdate(
     val packageName: String,
     val label: String,
-    val from: String,
+    /** The installed version, or null for a new app. */
+    val from: String?,
     val to: String,
     val asset: ReleaseAsset,
     /** The installed copy is signed with another key, so it has to go before the release can be installed. */
     val otherKey: Boolean = false,
+    /** It goes onto the watch. */
+    val watch: Boolean = false,
 )
 
 private val ABIS = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
@@ -41,25 +43,21 @@ fun apksFor(assets: List<ReleaseAsset>, abis: List<String>): List<ReleaseAsset> 
         .sortedBy { (_, abi) -> if (abi == null) abis.size else abis.indexOf(abi) }
         .map { it.first }
 
-/** Updates installed apps one after another. An intent to an installer app, as in [Installer], would not tell when one is done. */
-class Updater(private val context: Context) {
+/** The apps on this phone. An intent to an installer app, as in [Installer], would not tell when an install is done. */
+class Updater(private val context: Context) : Device {
     private val packages = context.packageManager
+    override val abis: List<String> get() = Build.SUPPORTED_ABIS.toList()
 
-    /** The update that [asset] is for an installed app, or null if the app is not installed or as new. */
-    fun updateFor(id: ApkId, tag: String, asset: ReleaseAsset): AppUpdate? {
-        val installed = try {
-            packages.getPackageInfo(id.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+    override fun installed(packageName: String): Installed? {
+        val info = try {
+            packages.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         } catch (_: PackageManager.NameNotFoundException) {
             return null
         }
-        if (id.versionCode <= installed.longVersionCode) return null
-        val label = installed.applicationInfo?.loadLabel(packages)?.toString() ?: id.packageName
-        return AppUpdate(id.packageName, label, installed.versionName ?: "?", tag.removePrefix("v").removePrefix("V"), asset, otherKey(installed, id))
-    }
-
-    private fun otherKey(installed: PackageInfo, release: ApkId): Boolean {
-        val signers = installed.signingInfo?.apkContentsSigners ?: return false
-        return release.certificate != null && signers.none { sha256(it.toByteArray()) == release.certificate }
+        return Installed(
+            info.longVersionCode, info.versionName, info.applicationInfo?.loadLabel(packages)?.toString(),
+            info.signingInfo?.apkContentsSigners?.map { sha256(it.toByteArray()) }?.toSet(),
+        )
     }
 
     /** Uninstalls [packageName], which deletes its data. Android asks first, by [confirm]. Returns what went wrong, or null. */
@@ -67,7 +65,7 @@ class Updater(private val context: Context) {
         outcome("UNINSTALLED.$packageName", confirm) { packages.packageInstaller.uninstall(packageName, it) }
 
     /**
-     * Installs [apk] over [packageName]. Android wants a yes the first time for each app: [confirm] gets the screen that
+     * Installs [apk] as [packageName], over an older version if there is one. Android wants a yes the first time for each app: [confirm] gets the screen that
      * asks for it. Returns what went wrong, or null.
      */
     suspend fun install(apk: File, packageName: String, confirm: (Intent) -> Unit): String? {

@@ -14,9 +14,14 @@ android {
         minSdk = 31
         targetSdk = 36
         // Raise both for each release. Builds up to 2 (1.0.2) took them from the CI run number.
-        versionCode = 103
-        versionName = "1.4.0"
+        versionCode = 104
+        versionName = "1.5.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    // The watch code is tested on an emulator as people get it, which is after R8 has shrunk it. See watch.yml.
+    val watchTest = providers.gradleProperty("watchTest").isPresent
+    if (watchTest) testBuildType = "release"
 
     // CI signs with a key from Actions secrets so every build installs as an update.
     // Without the secrets (e.g. local builds) the standard debug key is used.
@@ -37,7 +42,11 @@ android {
             // Drops the thousands of icons that the app does not use.
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (watchTest) {
+                proguardFiles("watch-test-rules.pro")
+                testProguardFiles("watch-test-rules.pro")
+            }
             signingConfig = if (keystorePath != null) {
                 signingConfigs.getByName("shared")
             } else {
@@ -66,6 +75,11 @@ roborazzi {
     outputDir.set(file("src/test/screenshots"))
 }
 
+// Unit tests run on a computer, for which Robolectric brings its own Conscrypt. Android's would take its place and not load.
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
     implementation(composeBom)
@@ -81,12 +95,21 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    // Android's debug bridge, for installing on a watch, and the TLS and certificate code it needs.
+    // Not its release 3.1.1, which waits for ever when the watch answers and closes at once, as when it refuses an app.
+    implementation("com.github.MuntashirAkon:libadb-android:5c2acd4a0b")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(composeBom)
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.76.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.76.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

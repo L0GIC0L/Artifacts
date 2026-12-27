@@ -37,27 +37,38 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import io.github.l0gic0l.artifacts.install.AppRow
 import io.github.l0gic0l.artifacts.install.AppUpdate
 import io.github.l0gic0l.artifacts.ui.expressive.Badge
 import io.github.l0gic0l.artifacts.ui.expressive.ShapeBadge
 import io.github.l0gic0l.artifacts.ui.theme.corner
+import java.time.Instant
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 
-/** Installed apps with a newer release, and the run that updates them. */
+/** The released apps, and the run that installs or updates them. */
 data class Updates(
     val checking: Boolean = false,
-    val available: List<AppUpdate> = emptyList(),
+    val apps: List<AppRow> = emptyList(),
     val running: Running? = null,
-    /** What kept an app from being updated, by its name. */
+    /** What kept an app from being installed, by its name. */
     val problems: Map<String, String> = emptyMap(),
+    /** How many repositories the token may not read the releases of. */
+    val unreadable: Int = 0,
+    /** Until then GitHub answers no more questions, so newer releases may be missing. */
+    val limitedUntil: Instant? = null,
 ) {
+    /** The installed apps with a newer release. */
+    val available: List<AppUpdate> = apps.mapNotNull { it.pending }.filter { it.from != null }
+
     /** What Update all installs. The others wait for a yes to lose their data. */
     val ready: List<AppUpdate> get() = available.filterNot { it.otherKey }
     val blocked: List<AppUpdate> get() = available.filter { it.otherKey }
 
-    /** [fraction] of the download, or null while Android installs. */
-    data class Running(val label: String, val index: Int, val count: Int, val fraction: Float?)
+    /** [fraction] of the download, or of what is sent to the watch, or null while Android installs. */
+    data class Running(val label: String, val index: Int, val count: Int, val fraction: Float?, val sending: Boolean = false) {
+        val step get() = if (fraction == null || fraction >= 1f && sending) "installing" else if (sending) "sending to the watch" else "downloading"
+    }
 }
 
 @Composable
@@ -80,7 +91,7 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
                 Column(Modifier.weight(1f)) {
                     Text(
                         when {
-                            running != null -> "Updating ${running.label}"
+                            running != null -> "Installing ${running.label}"
                             count == 1 -> "1 update"
                             count > 1 -> "$count updates"
                             blocked == 1 -> "1 app to replace"
@@ -93,7 +104,7 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
                     )
                     Text(
                         when {
-                            running != null -> "${running.index} of ${running.count} · ${if (running.fraction == null) "installing" else "downloading"}"
+                            running != null -> "${running.index} of ${running.count} · ${running.step}"
                             count + blocked > 0 -> updates.ready.ifEmpty { updates.blocked }.joinToString { "${it.label} ${it.to}" }
                             else -> "Compares installed apps with their latest releases"
                         },
@@ -104,11 +115,20 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
                 if (running != null) IconButton(onClick = onCancel) { Icon(Icons.Default.Close, "Stop updating") }
             }
             if (running != null) {
-                if (running.fraction != null) {
+                if (running.fraction != null && running.step != "installing") {
                     LinearProgressIndicator(progress = { running.fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 } else {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
+            }
+            updates.limitedUntil?.let {
+                Text("GitHub answers no more questions until ${clock(it)}, so newer releases may be missing.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            if (updates.unreadable > 0) {
+                Text(
+                    "${if (updates.unreadable == 1) "1 private repository" else "${updates.unreadable} private repositories"} could not be checked. The token needs Contents: Read for that.",
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                )
             }
             updates.problems.forEach { (label, problem) ->
                 Text("$label: $problem", style = MaterialTheme.typography.bodySmall, color = scheme.error)
@@ -122,9 +142,9 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
             }
             if (running == null) {
                 updates.blocked.forEach { update ->
-                    val self = update.packageName == LocalContext.current.packageName
+                    val self = !update.watch && update.packageName == LocalContext.current.packageName
                     Text(
-                        "${update.label} ${update.from} is signed with another key, as test builds are, so it cannot be updated to ${update.to}." +
+                        "${update.label} ${update.from.orEmpty()}".trim() + " is signed with another key, as test builds are, so it cannot be updated to ${update.to}." +
                             if (self) " Uninstall it and install the release from its page on GitHub." else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
@@ -144,8 +164,8 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
             title = { Text("Delete ${update.label}'s data?") },
             text = {
                 Text(
-                    "Uninstalling ${update.label} ${update.from} deletes everything it has stored on this phone. That cannot be undone. " +
-                        "Then ${update.to} is installed, and later releases update it as usual. Android asks you to confirm both steps.",
+                    "Uninstalling ${update.label} deletes everything it has stored on ${if (update.watch) "the watch" else "this phone"}. That cannot be undone. " +
+                        "Then ${update.to} is installed, and later releases update it as usual." + if (update.watch) "" else " Android asks you to confirm both steps.",
                 )
             },
             confirmButton = {

@@ -5,9 +5,11 @@ import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -23,6 +25,7 @@ import io.github.l0gic0l.artifacts.data.PaletteStyle
 import io.github.l0gic0l.artifacts.data.ThemeMode
 import io.github.l0gic0l.artifacts.data.UiPrefs
 import io.github.l0gic0l.artifacts.ui.adaptive.Fold
+import io.github.l0gic0l.artifacts.watch.Address
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,7 +48,7 @@ class AppTest {
 
     private lateinit var model: MainViewModel
 
-    private fun newModel() = MainViewModel(compose.activity.application)
+    private fun newModel() = MainViewModel(compose.activity.application, online = false)
 
     private fun open(prefs: UiPrefs = UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false), fold: Fold = Fold(), state: UiState? = sampleState) {
         model = newModel()
@@ -94,11 +97,70 @@ class AppTest {
 
     @Test fun another() = tour("another", UiPrefs(theme = ThemeMode.DARK, dynamicColor = false, pureBlack = true, accent = AccentColor.TEAL, palette = PaletteStyle.PLAYFUL, corners = Corners.SHARP))
 
+    /** Someone who only wants the apps never has to know what a token is. */
     @Test
-    fun withoutATokenItAsksForOne() {
-        open(state = null)
+    fun withoutATokenItListsTheApps() {
+        open(state = sampleFamily)
+        compose.onNodeWithText("Apps").assertIsDisplayed()
+        compose.onNodeWithText("Builds").assertDoesNotExist()
+        compose.onNodeWithText("1 update").assertIsDisplayed()
+        compose.onNodeWithText("Install").assertIsDisplayed()
+        compose.onNodeWithText("Open").assertIsDisplayed()
+        compose.onNodeWithText("Update").assertIsDisplayed()
+        picture("light-apps")
+        compose.onNodeWithText("2.4 · connect the watch to install").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Set up watch").assertIsDisplayed()
+        picture("light-apps-end")
+    }
+
+    @Test
+    fun aTokenIsAskedForInSettings() {
+        open(state = sampleFamily)
+        settings()
+        go("GitHub")
+        picture("light-account")
+        go("Sign in with a token")
         compose.onNodeWithText("Connect GitHub").assertIsDisplayed()
         picture("light-token")
+        back()
+        compose.onNodeWithText("Connect GitHub").assertDoesNotExist()
+    }
+
+    @Test
+    fun anotherAccountCanBeListed() {
+        open(state = sampleFamily)
+        model.setOwner(" @hubot ")
+        assertEquals("hubot", model.state.value.owner)
+        assertTrue(model.state.value.updates.apps.isEmpty())
+        model.setOwner("../orgs")
+        assertEquals("hubot", model.state.value.owner)
+    }
+
+    @Test
+    fun theAppsOfAWatchAreUpdatedWithTheOthers() {
+        open(state = sampleWatch)
+        assertEquals(listOf("Notes", "Weather (watch)"), model.state.value.updates.ready.map { it.label })
+        compose.onNodeWithText("Pixel Watch 3 is connected").performScrollTo().assertIsDisplayed()
+        picture("light-watch")
+    }
+
+    @Test
+    fun pairingAsksForTheCodeAndThenForTheAddressIfItMust() {
+        open(state = sampleFamily.copy(watch = WatchState(pairing = WatchState.Pairing())))
+        compose.onNodeWithText("Pair").assertIsNotEnabled()
+        compose.onNode(hasText("Six-digit code") and hasSetTextAction()).performTextInput("123456")
+        compose.onNodeWithText("Pair").assertIsNotEnabled()
+        model.show(sampleFamily.copy(watch = WatchState(pairing = WatchState.Pairing(Address("192.168.1.20", 37123)))))
+        compose.waitForIdle()
+        compose.onNodeWithText("Found the watch at 192.168.1.20.").assertIsDisplayed()
+        compose.onNodeWithText("Pair").assertIsEnabled()
+        picture("light-pair")
+        model.show(sampleFamily.copy(watch = WatchState(pairing = WatchState.Pairing(paired = true, problem = "No watch found."))))
+        compose.waitForIdle()
+        compose.onNodeWithText("Connect").assertIsNotEnabled()
+        compose.onNode(hasText("Address on the watch") and hasSetTextAction()).performTextInput("192.168.1.20:40001")
+        compose.onNodeWithText("Connect").assertIsEnabled()
+        picture("light-pair-address")
     }
 
     @Test
@@ -115,7 +177,7 @@ class AppTest {
 
     @Test
     fun updatesAreOfferedFollowedAndExplained() {
-        open()
+        open(state = sampleState.copy(tab = Tab.APPS))
         compose.onNodeWithText("Your apps are up to date").assertIsDisplayed()
         compose.onNodeWithText("Update all").assertDoesNotExist()
         model.show(sampleUpdates)
@@ -125,12 +187,12 @@ class AppTest {
         compose.onNodeWithText("Update all").assertIsDisplayed()
         picture("light-updates")
         val updates = sampleUpdates.updates
-        model.show(sampleState.copy(updates = updates.copy(running = Updates.Running("Weather", 2, 2, 0.4f))))
+        model.show(sampleUpdates.copy(updates = updates.copy(running = Updates.Running("Weather", 2, 2, 0.4f))))
         compose.waitForIdle()
         compose.onNodeWithText("2 of 2 · downloading").assertIsDisplayed()
         compose.onNodeWithText("Update all").assertDoesNotExist()
         picture("light-updating")
-        model.show(sampleState.copy(updates = updates.copy(available = updates.available.take(1), problems = mapOf("Notes" to "Not confirmed"))))
+        model.show(sampleUpdates.copy(updates = updates.copy(apps = updates.apps.take(1), problems = mapOf("Notes" to "Not confirmed"))))
         compose.waitForIdle()
         compose.onNodeWithText("Notes: Not confirmed").assertIsDisplayed()
         compose.onNodeWithText("Update all").assertIsDisplayed()
@@ -149,7 +211,7 @@ class AppTest {
         compose.onNodeWithText("Delete Weather's data?").assertIsDisplayed()
         picture("light-replace")
         go("Cancel")
-        model.show(sampleState.copy(updates = Updates(available = sampleBlocked.updates.blocked)))
+        model.show(sampleBlocked.copy(updates = Updates(apps = sampleBlocked.updates.apps.drop(1))))
         compose.waitForIdle()
         compose.onNodeWithText("1 app to replace").assertIsDisplayed()
         compose.onNodeWithText("Update all").assertDoesNotExist()
@@ -195,7 +257,7 @@ class AppTest {
     }
 
     @Test
-    fun signingOutAsksForATokenAgain() {
+    fun signingOutLeavesThePublicApps() {
         open()
         settings()
         go("Installing")
@@ -205,7 +267,8 @@ class AppTest {
         go("Only with artifacts")
         assertFalse(model.state.value.hideEmpty)
         go("Sign out")
-        compose.onNodeWithText("Connect GitHub").assertIsDisplayed()
+        assertFalse(model.state.value.signedIn)
+        compose.onNodeWithText("Sign in with a token").assertIsDisplayed()
     }
 
     @Test
