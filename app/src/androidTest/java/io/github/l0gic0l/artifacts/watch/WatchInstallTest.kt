@@ -42,7 +42,7 @@ class WatchInstallTest {
         val answer = shell("service call adb $code $arguments").decodeToString().trim()
         Log.i("WatchTest", "$name: $answer")
         // An answer begins with 0, unless the service has thrown something.
-        check("Parcel(00000000" in answer) { "$name: $answer" }
+        check(Regex("""Parcel\(\s*00000000""") in answer) { "$name: $answer" }
     }
 
     /** Opens pairing, as "Pair new device" does, and returns the port and the code it shows. */
