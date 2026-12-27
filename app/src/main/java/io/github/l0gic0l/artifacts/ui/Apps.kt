@@ -184,9 +184,9 @@ internal fun PairScreen(pairing: WatchState.Pairing, onPair: (String, Address?) 
                 Text(if (pairing.paired) "Connect the watch" else "Set up the watch", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 if (!pairing.paired) {
                     listOf(
-                        "On the watch, open Settings, then About, and tap Build number seven times.",
-                        "Go back to Settings, open Developer options, then Wireless debugging, and turn it on.",
-                        "Tap Pair new device, leave the code on show, and type it here.",
+                        "On the watch, open Settings, System, About, Versions, and tap Build number seven times. Some watches have About right in Settings.",
+                        "Go back until you see Developer options and open it. Turn on ADB debugging, then Wireless debugging, and allow it for this Wi-Fi.",
+                        "Under Wireless debugging, tap Pair new device, leave the code on show, and type it here.",
                     ).forEachIndexed { i, step ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("${i + 1}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = scheme.primary)

@@ -26,8 +26,9 @@ until when.
 Apps made for Wear OS are listed under *Watch*. The phone installs them over Wi-Fi with Android's wireless debugging,
 without a computer:
 
-1. On the watch, open *Settings → About* and tap *Build number* seven times.
-2. In *Settings → Developer options → Wireless debugging*, turn it on and tap *Pair new device*.
+1. On the watch, open *Settings → System → About → Versions* and tap *Build number* seven times. Some watches have
+   *About* right in *Settings*.
+2. In *Developer options*, turn on *ADB debugging* and *Wireless debugging*, then tap *Pair new device* there.
 3. On the phone, tap *Set up watch* and type the code.
 
 That is needed once. Later, turn on Wireless debugging and tap *Connect*; *Update all* then covers the watch as well.
