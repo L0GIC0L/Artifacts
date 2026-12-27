@@ -6,17 +6,24 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-class GitHubException(val code: Int, message: String) : IOException(message)
+open class GitHubException(val code: Int, message: String) : IOException(message)
 
-class GitHubApi(private val token: String) {
+/** GitHub answers no more questions before [until]. */
+class RateLimitException(code: Int, val until: Instant) : GitHubException(code, "Rate limit")
+
+/** GitHub as seen with [token], or as anyone sees it if that is blank. */
+class GitHubApi(private val token: String = "", private val api: String = "https://api.github.com", private val web: String = "https://github.com") {
+    private val signedIn = token.isNotBlank()
 
     private fun request(url: String, accept: String = "application/vnd.github+json") = Request.Builder()
         .url(url)
-        .header("Authorization", "Bearer $token")
+        .apply { if (signedIn) header("Authorization", "Bearer $token") }
         .header("Accept", accept)
         .header("X-GitHub-Api-Version", "2022-11-28")
         .build()
@@ -24,21 +31,25 @@ class GitHubApi(private val token: String) {
     private inline fun <reified T> get(url: String): T =
         client.newCall(request(url)).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw GitHubException(response.code, body.take(200))
+            if (!response.isSuccessful) throw refusal(response, body)
             json.decodeFromString<T>(body)
         }
 
-    suspend fun me(): User = withContext(Dispatchers.IO) { get("$API/user") }
+    private fun refusal(response: Response, body: String): GitHubException {
+        val until = response.header("X-RateLimit-Reset")?.toLongOrNull()
+        if (response.code in setOf(403, 429) && response.header("X-RateLimit-Remaining") == "0" && until != null) return RateLimitException(response.code, Instant.ofEpochSecond(until))
+        return GitHubException(response.code, body.take(200))
+    }
 
-    /** Every repo the token can see, most recently pushed first. */
-    suspend fun repos(): List<Repo> = withContext(Dispatchers.IO) {
+    suspend fun me(): User = withContext(Dispatchers.IO) { get("$api/user") }
+
+    /** Every repo the token can see, most recently pushed first. Without a token, the public ones of [owner]. */
+    suspend fun repos(owner: String): List<Repo> = withContext(Dispatchers.IO) {
+        val from = if (signedIn) "$api/user/repos?affiliation=owner,collaborator,organization_member" else "$api/users/$owner/repos?type=owner"
         val all = mutableListOf<Repo>()
         var page = 1
         while (true) {
-            val batch: List<Repo> = get(
-                "$API/user/repos?per_page=100&page=$page&sort=pushed" +
-                    "&affiliation=owner,collaborator,organization_member"
-            )
+            val batch: List<Repo> = get("$from&per_page=100&page=$page&sort=pushed")
             all += batch
             if (batch.size < 100) break
             page++
@@ -48,22 +59,33 @@ class GitHubApi(private val token: String) {
 
     suspend fun artifacts(fullName: String, perPage: Int = 100): ArtifactsResponse =
         withContext(Dispatchers.IO) {
-            get("$API/repos/$fullName/actions/artifacts?per_page=$perPage")
+            get("$api/repos/$fullName/actions/artifacts?per_page=$perPage")
         }
 
     /** The latest full release, or null if the repo has none. */
     suspend fun latestRelease(fullName: String): Release? = withContext(Dispatchers.IO) {
+        if (!signedIn && !hasRelease(fullName)) return@withContext null
         try {
-            get<Release>("$API/repos/$fullName/releases/latest")
+            get<Release>("$api/repos/$fullName/releases/latest")
         } catch (e: GitHubException) {
             if (e.code == 404) null else throw e
         }
     }
 
+    /** Asks GitHub's website, which leads on to the latest release if there is one. That does not use up the few questions to the API. */
+    private fun hasRelease(fullName: String): Boolean =
+        website.newCall(Request.Builder().url("$web/$fullName/releases/latest").head().build()).execute().use { response ->
+            // A renamed repo leads on to its new name first (301). Then, or if the website is not itself, the API has to say.
+            if (response.code == 302) "/releases/tag/" in response.header("Location").orEmpty() else response.code != 404
+        }
+
+    /** Where to get the file of a release: only the API takes a token, which private repos need. */
+    fun fileUrl(asset: ReleaseAsset) = if (signedIn) asset.url else asset.publicUrl
+
     /** Which app a released APK holds, without downloading all of it. */
     suspend fun apkId(asset: ReleaseAsset): ApkId = withContext(Dispatchers.IO) {
         readApkId(asset.size) { from, until ->
-            val part = request(asset.url, FILE).newBuilder().header("Range", "bytes=$from-${until - 1}").build()
+            val part = request(fileUrl(asset), FILE).newBuilder().header("Range", "bytes=$from-${until - 1}").build()
             client.newCall(part).execute().use { response ->
                 // 200 would be the whole file.
                 if (response.code != 206) throw GitHubException(response.code, "No part of ${asset.name}")
@@ -80,7 +102,7 @@ class GitHubApi(private val token: String) {
         withContext(Dispatchers.IO) {
             client.newCall(request(url, accept)).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw GitHubException(response.code, response.body?.string().orEmpty().take(200))
+                    throw refusal(response, response.body?.string().orEmpty())
                 }
                 val body = response.body ?: throw IOException("Empty response")
                 val total = body.contentLength()
@@ -102,12 +124,12 @@ class GitHubApi(private val token: String) {
         }
 
     companion object {
-        private const val API = "https://api.github.com"
         const val FILE = "application/octet-stream"
         val json = Json { ignoreUnknownKeys = true }
         val client: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
+        private val website = client.newBuilder().followRedirects(false).build()
     }
 }

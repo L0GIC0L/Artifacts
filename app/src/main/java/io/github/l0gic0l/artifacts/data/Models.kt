@@ -59,4 +59,6 @@ data class ReleaseAsset(
     val size: Long,
     /** Answers with the file itself when asked for application/octet-stream. */
     val url: String,
+    /** Where anyone can download the file of a public repo, without it counting as a question to GitHub's API. */
+    @SerialName("browser_download_url") val publicUrl: String = url,
 )

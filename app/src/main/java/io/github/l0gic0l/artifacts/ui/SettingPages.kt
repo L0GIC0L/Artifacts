@@ -6,8 +6,17 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import io.github.l0gic0l.artifacts.data.InstallerChoice
 import io.github.l0gic0l.artifacts.install.Installer
@@ -35,13 +44,31 @@ internal fun installPage(s: UiState, vm: MainViewModel): SettingPage {
     )
 }
 
-/** Which repositories are listed, and the GitHub account they come from. */
-internal fun accountPage(s: UiState, vm: MainViewModel) = SettingPage(
-    "account", "GitHub", "Signed in as ${s.user ?: "…"}", Icons.Rounded.AccountCircle, 68f,
+/** Whose apps are listed, and the token that shows more of them. */
+internal fun accountPage(s: UiState, vm: MainViewModel, onOwner: () -> Unit) = SettingPage(
+    "account", "GitHub", if (s.signedIn) "Signed in as ${s.user ?: "…"}" else "Apps by ${s.owner}", Icons.Rounded.AccountCircle, 68f,
     groups = listOf(
         settingGroup {
-            toggle("Only with artifacts", "Hides repositories that have nothing to download", Icons.Rounded.FilterAlt, s.hideEmpty, set = vm::setHideEmpty)
-            action("Sign out", "Removes the stored token", Icons.AutoMirrored.Rounded.Logout, vm::signOut)
+            if (s.signedIn) {
+                toggle("Only with artifacts", "Hides repositories that have nothing to download under Builds", Icons.Rounded.FilterAlt, s.hideEmpty, set = vm::setHideEmpty)
+                action("Sign out", "Removes the stored token, and lists the public apps by ${s.owner}", Icons.AutoMirrored.Rounded.Logout, vm::signOut)
+            } else {
+                action("Account", "Lists the apps that ${s.owner} has released", Icons.Rounded.AccountCircle, onOwner)
+                action("Sign in with a token", "Adds private repositories and test builds", Icons.Rounded.Key) { vm.signIn(true) }
+            }
         },
     ),
 )
+
+/** Asks for the GitHub name whose apps to list. */
+@Composable
+internal fun OwnerDialog(owner: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by rememberSaveable { mutableStateOf(owner) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Whose apps?") },
+        text = { OutlinedTextField(name, { name = it }, label = { Text("GitHub name") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { onSave(name); onDismiss() }, enabled = name.isNotBlank()) { Text("Show apps") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

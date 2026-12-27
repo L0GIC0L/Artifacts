@@ -9,7 +9,9 @@ import android.content.pm.Signature
 import android.content.pm.SigningInfo
 import android.os.Looper
 import io.github.l0gic0l.artifacts.data.ApkId
+import io.github.l0gic0l.artifacts.data.Owner
 import io.github.l0gic0l.artifacts.data.ReleaseAsset
+import io.github.l0gic0l.artifacts.data.Repo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -46,16 +48,21 @@ class UpdaterTest {
         },
     )
 
+    private val repo = Repo(1, "notes", "octocat/notes", Owner("octocat"))
+
+    private fun row(id: ApkId) = catalog(listOf(ReleasedApk(repo, "v1.1", asset, id)), updater, null).single()
+
     @Test
-    fun onlyANewerReleaseOfAnInstalledAppIsAnUpdate() {
+    fun onlyANewerReleaseIsAnUpdate() {
         val released = ApkId("com.example.notes", 5)
-        assertNull(updater.updateFor(released, "v1.1", asset))
+        assertEquals(AppUpdate("com.example.notes", "Notes", null, "1.1", asset), row(released).pending)
         installed(5)
-        assertNull(updater.updateFor(released, "v1.1", asset))
+        assertNull(row(released).pending)
+        assertEquals("1.0", row(released).installed)
         installed(6)
-        assertNull(updater.updateFor(released, "v1.1", asset))
+        assertNull(row(released).pending)
         installed(4)
-        assertEquals(AppUpdate("com.example.notes", "Notes", "1.0", "1.1", asset), updater.updateFor(released, "v1.1", asset))
+        assertEquals(AppUpdate("com.example.notes", "Notes", "1.0", "1.1", asset), row(released).pending)
     }
 
     @Test
@@ -73,9 +80,9 @@ class UpdaterTest {
         fun sha256(s: Signature) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
         val mine = Signature("aabb")
         installed(4, mine)
-        assertEquals(false, updater.updateFor(ApkId("com.example.notes", 5, sha256(mine)), "v1.1", asset)?.otherKey)
-        assertEquals(true, updater.updateFor(ApkId("com.example.notes", 5, sha256(Signature("ccdd"))), "v1.1", asset)?.otherKey)
-        assertEquals(false, updater.updateFor(ApkId("com.example.notes", 5), "v1.1", asset)?.otherKey)
+        assertEquals(false, row(ApkId("com.example.notes", 5, sha256(mine))).pending?.otherKey)
+        assertEquals(true, row(ApkId("com.example.notes", 5, sha256(Signature("ccdd")))).pending?.otherKey)
+        assertEquals(false, row(ApkId("com.example.notes", 5)).pending?.otherKey)
     }
 
     /** Runs an install, and answers as Android does with [statuses], one after another. */

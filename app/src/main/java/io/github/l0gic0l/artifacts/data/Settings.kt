@@ -14,30 +14,44 @@ enum class InstallerChoice(val label: String) {
 }
 
 data class Settings(
+    /** Blank when not signed in. */
     val token: String,
+    /** Whose public apps are listed when not signed in. */
+    val owner: String,
     val installer: InstallerChoice,
     val hideEmpty: Boolean,
+    /** The model of the paired watch, if there is one. */
+    val watch: String? = null,
 )
+
+/** The apps that come with this one, so that it works without any setup. */
+const val DEFAULT_OWNER = "L0GIC0L"
 
 private val Context.dataStore by preferencesDataStore("settings")
 
 /** Stored in app-private storage; backups are disabled in the manifest. */
 class SettingsStore(private val context: Context) {
     private val tokenKey = stringPreferencesKey("token")
+    private val ownerKey = stringPreferencesKey("owner")
     private val installerKey = stringPreferencesKey("installer")
     private val hideEmptyKey = booleanPreferencesKey("hide_empty")
+    private val watchKey = stringPreferencesKey("watch")
 
     suspend fun load(): Settings {
         val p = context.dataStore.data.first()
         return Settings(
             token = p[tokenKey].orEmpty(),
+            owner = p[ownerKey] ?: DEFAULT_OWNER,
             installer = runCatching { InstallerChoice.valueOf(p[installerKey].orEmpty()) }
                 .getOrDefault(InstallerChoice.APP_MANAGER),
             hideEmpty = p[hideEmptyKey] ?: true,
+            watch = p[watchKey],
         )
     }
 
     suspend fun setToken(value: String) = context.dataStore.edit { it[tokenKey] = value }
+    suspend fun setOwner(value: String) = context.dataStore.edit { it[ownerKey] = value }
     suspend fun setInstaller(value: InstallerChoice) = context.dataStore.edit { it[installerKey] = value.name }
     suspend fun setHideEmpty(value: Boolean) = context.dataStore.edit { it[hideEmptyKey] = value }
+    suspend fun setWatch(value: String) = context.dataStore.edit { it[watchKey] = value }
 }

@@ -7,9 +7,14 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.zip.Inflater
 import java.util.zip.InflaterInputStream
+import kotlinx.serialization.Serializable
 
-/** Which app an APK holds, its versionCode, and the SHA-256 of the certificate it is signed with, if that can be read. */
-data class ApkId(val packageName: String, val versionCode: Long, val certificate: String? = null)
+/**
+ * Which app an APK holds, its versionCode, the SHA-256 of the certificate it is signed with, if that can be read, and
+ * whether it is for a [watch].
+ */
+@Serializable
+data class ApkId(val packageName: String, val versionCode: Long, val certificate: String? = null, val watch: Boolean = false)
 
 /**
  * Reads the [ApkId] of an APK of [size] bytes from its manifest and signature alone. [read] fetches the bytes from one position up to
@@ -94,43 +99,51 @@ private const val MAX_SIGNATURE = 1024 * 1024L
 
 private const val TAIL = 64 * 1024L
 
-/** Android's id of the attribute android:versionCode. */
+/** Android's ids of the attributes android:versionCode, android:name and android:required. */
 private const val VERSION_CODE = 0x0101021b
+private const val NAME = 0x01010003
+private const val REQUIRED = 0x0101028e
 
-/** Reads package and versionCode from Android's binary form of XML: a pool of strings, ids of attributes, then the elements. */
+/**
+ * Reads the [ApkId] from Android's binary form of XML: a pool of strings, ids of attributes, then the elements. An app for
+ * watches says so in a <uses-feature>.
+ */
 internal fun parseManifest(xml: ByteArray): ApkId {
     val b = xml.littleEndian()
     var strings = 0
     var ids = 0
     var idCount = 0
+    var app: ApkId? = null
     var at = b.ushort(2)
     while (at + 8 <= b.limit()) {
         when (b.ushort(at)) {
             0x0001 -> strings = at
             0x0180 -> { ids = at + b.ushort(at + 2); idCount = (b.getInt(at + 4) - b.ushort(at + 2)) / 4 }
-            0x0102 -> { // The first element is <manifest>.
+            0x0102 -> {
                 val element = at + b.ushort(at + 2)
                 val first = element + b.ushort(element + 8)
                 val step = b.ushort(element + 10)
-                var name: String? = null
-                var code = 0L
-                repeat(b.ushort(element + 12)) { i ->
+                // Where the value of each attribute is, by Android's id or else by name.
+                val values = (0 until b.ushort(element + 12)).associate { i ->
                     val attribute = first + i * step
                     val key = b.getInt(attribute + 4)
-                    if (key in 0 until idCount) {
-                        if (b.getInt(ids + key * 4) == VERSION_CODE) code = b.uint(attribute + 16)
-                    } else if (b.string(strings, key) == "package") {
-                        name = b.string(strings, b.getInt(attribute + 8))
-                    }
+                    (if (key in 0 until idCount) b.getInt(ids + key * 4) else b.string(strings, key)) to attribute + 16
                 }
-                return ApkId(name ?: throw IOException("No package in the manifest"), code)
+                if (app == null) { // The first element is <manifest>.
+                    val name = values["package"] ?: throw IOException("No package in the manifest")
+                    app = ApkId(b.string(strings, b.getInt(name)), values[VERSION_CODE]?.let { b.uint(it) } ?: 0)
+                } else if (b.string(strings, b.getInt(element + 4)) == "uses-feature") {
+                    val feature = values[NAME]?.let { b.string(strings, b.getInt(it)) }
+                    val required = values[REQUIRED]?.let { b.getInt(it) != 0 } ?: true
+                    if (feature == "android.hardware.type.watch" && required) return app.copy(watch = true)
+                }
             }
         }
         val length = b.getInt(at + 4)
         if (length < 8) break
         at += length
     }
-    throw IOException("The manifest cannot be read")
+    return app ?: throw IOException("The manifest cannot be read")
 }
 
 private fun ByteBuffer.string(pool: Int, index: Int): String {

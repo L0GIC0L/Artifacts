@@ -1,0 +1,52 @@
+name: Watch test
+
+# Pairs with an emulated Wear OS watch and installs an app on it, with the app as R8 has shrunk it.
+on:
+  pull_request:
+    paths:
+      - app/src/main/java/io/github/l0gic0l/artifacts/watch/**
+      - app/src/androidTest/**
+      - app/*.pro
+      - app/build.gradle.kts
+      - scripts/watch-test.sh
+      - .github/workflows/watch.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Build the app and its test
+        run: ./gradlew assembleRelease assembleReleaseAndroidTest -PwatchTest
+
+      # Hardware acceleration for the emulator.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Pair and install on a watch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: android-wear
+          arch: x86_64
+          profile: wearos_large_round
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: scripts/watch-test.sh

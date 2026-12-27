@@ -63,6 +63,13 @@ class ApkIdTest {
 
     @Test fun readsTheManifest() = assertEquals(chances, parseManifest(manifest))
 
+    /** The manifest of the released Material Radar 1.2.0 for watches. */
+    @Test
+    fun knowsAnAppForWatches() = assertEquals(
+        ApkId("io.github.l0gic0l.materialradar.wear", 3, watch = true),
+        parseManifest(javaClass.getResourceAsStream("/radar-wear-manifest.bin")!!.readBytes()),
+    )
+
     @Test
     fun fetchesOnlyTheEndAndTheManifest() {
         assertEquals(chances, read(zip(3)))

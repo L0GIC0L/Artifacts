@@ -1,9 +1,8 @@
 # Artifacts
 
-An Android app that lists your GitHub repositories, shows each one's Actions
-artifacts, and downloads and installs the APKs inside them. Material You
-(dynamic colour), edge-to-edge, and a side-by-side list/detail layout when a
-foldable such as the Pixel Fold is open.
+An Android app that installs and updates the apps a GitHub account has released, on the phone and on a watch with
+Wear OS. Signed in, it also shows what the account's Actions have built. Material You (dynamic color), edge-to-edge,
+and a side-by-side list/detail layout when a foldable such as the Pixel Fold is open.
 
 ## Get the app
 
@@ -13,16 +12,39 @@ Every push also makes a test build in GitHub Actions. Open the latest **Build AP
 under the Actions tab, download the `artifacts-app` artifact, unzip it and
 install the APK. After that the app can update itself, since it lists this repo too.
 
-## Set up
+## Apps
+
+The first page lists every app with a release under one GitHub name, with a button to install, update or open it. It
+needs no account and no token. *Settings → GitHub → Account* changes whose apps are listed.
+
+GitHub answers 60 questions an hour to those who are not signed in, for all devices in one home together. So the app
+remembers what it was told, and only asks again about repositories that have changed. If the limit is reached, it says
+until when.
+
+### On a watch
+
+Apps made for Wear OS are listed under *Watch*. The phone installs them over Wi-Fi with Android's wireless debugging,
+without a computer:
+
+1. On the watch, open *Settings → About* and tap *Build number* seven times.
+2. In *Settings → Developer options → Wireless debugging*, turn it on and tap *Pair new device*.
+3. On the phone, tap *Set up watch* and type the code.
+
+That is needed once. Later, turn on Wireless debugging and tap *Connect*; *Update all* then covers the watch as well.
+Turn it off again afterwards to save the battery of the watch. The key that the watch trusts stays in the app's private
+storage.
+
+## Signing in
+
+Only for private repositories, and for the test builds under *Builds*. Open *Settings → GitHub → Sign in with a token*.
 
 1. Create a token at <https://github.com/settings/personal-access-tokens/new>:
-   - Fine-grained: *Repository access → All repositories*, permissions
-     *Actions: Read* and *Metadata: Read*. (A fine-grained token covers one
-     owner; pick the organisation as owner to see its repos.)
+   - Fine-grained: *Repository access → All repositories*, permissions *Actions: Read*, *Contents: Read* and
+     *Metadata: Read*. (A fine-grained token covers one owner; pick the organisation as owner to see its repos.)
    - Or a classic token with the `repo` scope, which covers every repo you can reach.
 2. Paste it into the app.
 
-## Installing
+## Installing test builds
 
 Settings (gear icon) → *Installing* → *Install with*:
 
@@ -35,7 +57,7 @@ Settings (gear icon) → *Installing* → *Install with*:
 
 ## Updating every app at once
 
-The card above the repositories compares the apps on the phone with the latest GitHub release of each repository.
+The card above the apps compares the apps on the phone with the latest GitHub release of each repository.
 **Update all** downloads the newer ones and installs them one after another. This always goes through Android's own
 installer, whatever *Install with* says. Android asks once for each app, and later updates of it can go through
 without a question.
@@ -43,7 +65,6 @@ without a question.
 - Only releases count, not Actions artifacts, since those are usually signed with another key.
 - A copy with another signature, such as a test build, is left out of *Update all*. The card offers **Uninstall and
   install release** for it, which deletes that app's data after a warning.
-- For private repositories a fine-grained token also needs *Contents: Read*.
 
 ## Look
 
@@ -94,3 +115,4 @@ holds the signing key in Base64. Without it, or with another key than the latest
 ## Build locally
 
 Needs JDK 17 and the Android SDK (API 37): `./gradlew assembleRelease`. `./gradlew testDebugUnitTest` runs the unit and screen tests.
+The workflow *Watch test* pairs with an emulated watch and installs an app on it.
