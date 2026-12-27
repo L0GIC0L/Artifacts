@@ -30,7 +30,7 @@ adb install -r "$(find app/build/outputs/apk/androidTest -name '*.apk' | head -n
 adb logcat -c
 out=$(adb shell am instrument -w --no-hidden-api-checks -e bssid "$bssid" io.github.l0gic0l.artifacts.test/androidx.test.runner.AndroidJUnitRunner) || true
 echo "$out"
-log=$(adb logcat -d -s WatchTest:V AdbDebuggingManager:V adbd:V TestRunner:E AndroidRuntime:E System.err:W | tail -n 80)
+log=$(adb logcat -d -s WatchTest:V AdbDebuggingManager:V adbd:V TestRunner:E AndroidRuntime:E System.err:W | grep -vE "TestRunner: .*(junit|kotlin|androidx)" | tail -n 80)
 echo "$log"
 grep -qE '^OK \([12] tests?\)' <<<"$out" || fail "$out ### $(tail -n 25 <<<"$log")"
 say "$(adb logcat -d -s WatchTest:I | grep -o 'RESULT.*')"

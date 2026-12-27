@@ -5,7 +5,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,14 +36,14 @@ class WatchInstallTest {
     private fun shell(command: String) =
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
 
-    /** The service behind Android's own page Wireless debugging. */
-    private val service: Any by lazy {
-        val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java).invoke(null, "adb") as IBinder
-        Class.forName("android.debug.IAdbManager\$Stub").getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
+    /** Asks the service behind Android's own page Wireless debugging. Only the shell may reach it, not an app. */
+    private fun ask(name: String, arguments: String = "") {
+        val code = Class.forName("android.debug.IAdbManager\$Stub").getDeclaredField("TRANSACTION_$name").apply { isAccessible = true }.getInt(null)
+        val answer = shell("service call adb $code $arguments").decodeToString().trim()
+        Log.i("WatchTest", "$name: $answer")
+        // An answer begins with 0, unless the service has thrown something.
+        check("Parcel(00000000" in answer) { "$name: $answer" }
     }
-
-    private fun ask(name: String, vararg args: Any): Any? =
-        service.javaClass.methods.first { it.name == name && it.parameterCount == args.size }.invoke(service, *args)
 
     /** Opens pairing, as "Pair new device" does, and returns the port and the code it shows. */
     private fun startPairing(): Pair<Int, String> {
@@ -69,7 +68,7 @@ class WatchInstallTest {
     fun pairsConnectsAndInstalls() = runBlocking {
         val bssid = InstrumentationRegistry.getArguments().getString("bssid")!!
         instrumentation.uiAutomation.adoptShellPermissionIdentity()
-        ask("allowWirelessDebugging", true, bssid)
+        ask("allowWirelessDebugging", "i32 1 s16 $bssid")
         val watch = Watch(LibAdb(context))
         val finder = WatchFinder(context, own = true)
 
