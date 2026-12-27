@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.math.BigInteger
+import java.net.ConnectException
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
@@ -85,12 +86,18 @@ class LibAdb(context: Context) : Adb {
         }
     }
 
-    /** Starts [command]. The library can miss an answer that comes at once, and would then wait for ever. */
+    /**
+     * Starts [command], with a second try: the library can miss an answer that comes at once, and would then wait for
+     * ever, or take a command that is done already for one that was refused.
+     */
     private suspend fun open(command: String): AdbStream {
-        repeat(2) {
-            withTimeoutOrNull(OPEN_MS) { blocking(SILENT) { manager.openStream("exec:$command") } }?.let { return it }
+        suspend fun attempt() = withTimeoutOrNull(OPEN_MS) { blocking(SILENT) { manager.openStream("exec:$command") } }
+        val first = try {
+            attempt()
+        } catch (e: ConnectException) {
+            null
         }
-        throw IOException(SILENT)
+        return first ?: attempt() ?: throw IOException(SILENT)
     }
 
     /** All that comes until the watch closes [stream]. */
@@ -116,6 +123,7 @@ class LibAdb(context: Context) : Adb {
         runInterruptible(Dispatchers.IO, action)
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
+        if (e is ConnectException) throw e
         throw if (e.message.isNullOrBlank()) IOException(problem, e) else IOException("$problem (${e.message})", e)
     }
 
