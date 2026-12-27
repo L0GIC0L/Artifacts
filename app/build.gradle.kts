@@ -96,7 +96,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     // Android's debug bridge, for installing on a watch, and the TLS and certificate code it needs.
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    // Not its release 3.1.1, which waits for ever when the watch answers and closes at once, as when it refuses an app.
+    implementation("com.github.MuntashirAkon:libadb-android:5c2acd4a0b")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
 

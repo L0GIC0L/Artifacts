@@ -28,7 +28,7 @@ sleep 3
 adb install -r app/build/outputs/apk/release/app-release.apk
 adb install -r "$(find app/build/outputs/apk/androidTest -name '*.apk' | head -n 1)"
 adb logcat -c
-out=$(adb shell am instrument -w --no-hidden-api-checks -e bssid "$bssid" io.github.l0gic0l.artifacts.test/androidx.test.runner.AndroidJUnitRunner) || true
+out=$(timeout 240 adb shell am instrument -w --no-hidden-api-checks -e bssid "$bssid" io.github.l0gic0l.artifacts.test/androidx.test.runner.AndroidJUnitRunner) || true
 echo "$out"
 log=$(adb logcat -d -s WatchTest:V AdbDebuggingManager:V adbd:V TestRunner:E AndroidRuntime:E System.err:W | grep -vE "TestRunner: .*(junit|kotlin|androidx)" | tail -n 80)
 echo "$log"

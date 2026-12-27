@@ -93,17 +93,12 @@ class LibAdb(context: Context) : Adb {
         throw IOException(SILENT)
     }
 
-    /** All that comes until the watch closes [stream], for which the library has an exception, not an end. */
+    /** All that comes until the watch closes [stream]. */
     private fun answer(stream: AdbStream): String {
         val all = ByteArrayOutputStream()
         val part = ByteArray(16 * 1024)
         while (true) {
-            val n = try {
-                stream.read(part, 0, part.size)
-            } catch (e: IOException) {
-                if (stream.isClosed && manager.isConnected) break
-                throw e
-            }
+            val n = stream.read(part, 0, part.size)
             if (n > 0) all.write(part, 0, n) else if (stream.isClosed) break
         }
         return all.toByteArray().decodeToString()
