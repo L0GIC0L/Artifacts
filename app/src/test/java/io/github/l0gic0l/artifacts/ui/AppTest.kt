@@ -1,6 +1,15 @@
 package io.github.l0gic0l.artifacts.ui
 
 import android.app.Application
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
+import android.graphics.Color
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.ShapeDrawable
+import android.graphics.drawable.shapes.OvalShape
+import android.graphics.drawable.shapes.RectShape
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
@@ -60,6 +69,17 @@ class AppTest {
         compose.waitForIdle()
     }
 
+    /** Puts made-up apps on the phone, each with an icon of its own. */
+    private fun install(vararg names: String) {
+        val packages = compose.activity.packageManager
+        names.forEachIndexed { i, name ->
+            val app = "com.example.$name"
+            shadowOf(packages).installPackage(PackageInfo().apply { packageName = app; applicationInfo = ApplicationInfo().apply { packageName = app } })
+            val front = ShapeDrawable(if (i % 2 == 0) OvalShape() else RectShape()).apply { paint.color = Color.WHITE }
+            shadowOf(packages).setApplicationIcon(app, AdaptiveIconDrawable(ColorDrawable(ICONS[i % ICONS.size]), InsetDrawable(front, 0.36f)))
+        }
+    }
+
     private fun go(text: String) {
         compose.onAllNodesWithText(text).onFirst().performClick()
         compose.waitForIdle()
@@ -100,6 +120,7 @@ class AppTest {
     /** Someone who only wants the apps never has to know what a token is. */
     @Test
     fun withoutATokenItListsTheApps() {
+        install("Chess", "Notes")
         open(state = sampleFamily)
         compose.onNodeWithText("Apps").assertIsDisplayed()
         compose.onNodeWithText("Builds").assertDoesNotExist()
@@ -219,6 +240,39 @@ class AppTest {
         assertNull(model.state.value.updates.running)
     }
 
+    /** With room for two panes the apps lie beside what there is to do with them. */
+    @Test
+    @Config(qualifiers = "w841dp-h701dp-xhdpi")
+    fun unfoldedTheAppsLieBesideTheUpdatesAndTheWatch() {
+        install("Chess", "Notes")
+        open(state = sampleFamily)
+        val app = compose.onNodeWithText("Chess").fetchSemanticsNode().boundsInWindow
+        for (text in listOf("Update all", "Set up watch")) {
+            val beside = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+            assertTrue("$text $beside", beside.left > app.right)
+        }
+        picture("unfolded-apps")
+        model.show(sampleWatch)
+        compose.waitForIdle()
+        picture("unfolded-watch")
+    }
+
+    @Test
+    fun theFirstVisitSaysWhatToDo() {
+        open(state = sampleNew)
+        compose.onNodeWithText("Pick an app to install").assertIsDisplayed()
+        compose.onNodeWithText("Your apps are up to date").assertDoesNotExist()
+        picture("light-first")
+        model.show(sampleNew.copy(repos = emptyList(), updates = Updates(), loadingRepos = true))
+        compose.waitForIdle()
+        compose.onNodeWithText("Finding apps").assertIsDisplayed()
+        picture("light-loading")
+        model.show(sampleNew.copy(repos = emptyList(), updates = Updates()))
+        compose.waitForIdle()
+        compose.onNodeWithText("No released apps").assertIsDisplayed()
+        picture("light-none")
+    }
+
     @Test
     fun settingsChangeTheLookAndAreKept() {
         open()
@@ -318,5 +372,9 @@ class AppTest {
         val rows = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().maxOf { it.boundsInWindow.top }
         assertTrue("$rows", rows >= hinge.bottom)
         picture("tabletop-look")
+    }
+
+    private companion object {
+        val ICONS = listOf(0xFF7A4B2A.toInt(), 0xFF2A7A5B.toInt())
     }
 }

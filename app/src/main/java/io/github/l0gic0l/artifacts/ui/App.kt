@@ -6,6 +6,7 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +54,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedButton
@@ -62,6 +62,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -74,6 +76,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -92,6 +95,8 @@ import io.github.l0gic0l.artifacts.ui.adaptive.Fold
 import io.github.l0gic0l.artifacts.ui.adaptive.HingeSplit
 import io.github.l0gic0l.artifacts.ui.adaptive.currentFold
 import io.github.l0gic0l.artifacts.ui.adaptive.rememberFold
+import io.github.l0gic0l.artifacts.ui.components.EmptyNote
+import io.github.l0gic0l.artifacts.ui.components.WavyProgress
 import io.github.l0gic0l.artifacts.ui.expressive.Badge
 import io.github.l0gic0l.artifacts.ui.expressive.ConnectedChoice
 import io.github.l0gic0l.artifacts.ui.expressive.RollingText
@@ -231,20 +236,24 @@ private fun Repositories(s: UiState, vm: MainViewModel, onSettings: () -> Unit) 
     val fold = currentFold()
     val detail: @Composable () -> Unit = {
         val repo = s.selected
-        if (repo == null) EmptyDetail(if (s.signedIn) "Pick a repository" else "Released by ${s.owner}") else ArtifactPane(s, repo, vm, showBack = false)
+        when {
+            s.shownTab == Tab.APPS -> AppsAside(s, vm)
+            repo == null -> EmptyDetail("Pick a repository")
+            else -> ArtifactPane(s, repo, vm, showBack = false)
+        }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val twoPane = maxWidth >= 600.dp
         when {
             twoPane && fold.halfOpen -> HingeSplit(
                 fold.book, fold.hinge,
-                first = { Box(it) { RepoPane(s, vm, onSettings) } },
+                first = { Box(it) { RepoPane(s, vm, onSettings, beside = true) } },
                 second = { Box(it) { detail() } },
             )
             // 50/50 keeps content off the Pixel Fold hinge.
             twoPane -> Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) { RepoPane(s, vm, onSettings) }
-                VerticalDivider()
+                Box(Modifier.weight(1f)) { RepoPane(s, vm, onSettings, beside = true) }
+                if (s.shownTab == Tab.BUILDS) VerticalDivider()
                 Box(Modifier.weight(1f)) { detail() }
             }
             else -> {
@@ -259,7 +268,7 @@ private fun Repositories(s: UiState, vm: MainViewModel, onSettings: () -> Unit) 
                     if (at == 1 && repo != null) {
                         ArtifactPane(last[0], repo, vm, showBack = true)
                     } else {
-                        places.SaveableStateProvider("list") { RepoPane(s, vm, onSettings) }
+                        places.SaveableStateProvider("list") { RepoPane(s, vm, onSettings, beside = false) }
                     }
                 }
             }
@@ -269,7 +278,7 @@ private fun Repositories(s: UiState, vm: MainViewModel, onSettings: () -> Unit) 
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
+private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit, beside: Boolean) {
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -284,7 +293,8 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
         },
     ) { padding ->
         PullToRefreshBox(
-            isRefreshing = s.loadingRepos,
+            // The first time the list itself says that it is loading.
+            isRefreshing = s.loadingRepos && (s.shownTab == Tab.BUILDS || s.updates.apps.isNotEmpty()),
             onRefresh = vm::loadRepos,
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
@@ -294,7 +304,7 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item {
-                    OutlinedTextField(
+                    TextField(
                         value = s.query,
                         onValueChange = vm::setQuery,
                         placeholder = { Text(if (s.shownTab == Tab.APPS) "Search apps" else "Search repositories") },
@@ -306,7 +316,13 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                         },
                         singleLine = true,
                         shape = corner(28.dp),
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                     )
                 }
                 if (s.signedIn) {
@@ -316,7 +332,7 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                 }
                 s.reposError?.let { item { ErrorCard(it, vm::loadRepos) } }
                 if (s.shownTab == Tab.APPS) {
-                    apps(s, vm)
+                    apps(s, vm, beside)
                 } else {
                     item {
                         Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -338,10 +354,7 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                             }
                         }
                         if (s.scanning) {
-                            LinearProgressIndicator(
-                                progress = { s.counts.size.toFloat() / s.repos.size },
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                            )
+                            WavyProgress(s.counts.size.toFloat() / s.repos.size, Modifier.padding(vertical = 8.dp))
                         }
                     }
                     itemsIndexed(s.visibleRepos, key = { _, repo -> repo.id }) { i, repo ->
@@ -349,11 +362,7 @@ private fun RepoPane(s: UiState, vm: MainViewModel, onSettings: () -> Unit) {
                     }
                     if (!s.loadingRepos && !s.scanning && s.visibleRepos.isEmpty() && s.reposError == null) {
                         item {
-                            Text(
-                                if (s.hideEmpty) "No repositories with artifacts." else "No repositories.",
-                                modifier = Modifier.padding(24.dp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            EmptyNote(Icons.Rounded.Folder, if (s.hideEmpty) "No repositories with artifacts" else "No repositories", null)
                         }
                     }
                 }
@@ -471,11 +480,7 @@ private fun ArtifactPane(s: UiState, repo: Repo, vm: MainViewModel, showBack: Bo
                 }
                 if (!s.loadingArtifacts && s.artifacts.isEmpty() && s.artifactsError == null) {
                     item {
-                        Text(
-                            "No artifacts in this repository.",
-                            modifier = Modifier.padding(24.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        EmptyNote(AppIcons.Package, "No artifacts", "The Actions of this repository have left nothing to download.")
                     }
                 }
             }
@@ -494,7 +499,7 @@ private fun ArtifactCard(
 ) {
     val context = LocalContext.current
     Surface(shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ShapeBadge(
                     AppIcons.Package, Badge.PUFFY, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer,
@@ -539,7 +544,7 @@ private fun ArtifactCard(
                 download is DownloadState.Progress -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         val fraction = if (download.total > 0) download.read.toFloat() / download.total else 0f
-                        LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        WavyProgress(fraction)
                         Spacer(Modifier.height(4.dp))
                         Text(
                             "${Formatter.formatShortFileSize(context, download.read)} of " +

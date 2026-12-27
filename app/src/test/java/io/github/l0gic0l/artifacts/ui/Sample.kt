@@ -59,6 +59,9 @@ val sampleFamily = sampleState.copy(
     updates = Updates(apps = listOf(app("Chess", "2.1", "2.1"), app("Notes", "1.0", "1.1"), app("Weather", null, "2.4"), app("Weather", null, "2.4", watch = true, reachable = false))),
 )
 
+/** Nothing installed yet, as when someone in the family opens it for the first time. */
+val sampleNew = sampleFamily.copy(updates = Updates(apps = listOf(app("Chess", null, "2.1"), app("Notes", null, "1.1"), app("Weather", null, "2.4"))))
+
 /** The same with a watch at hand. */
 val sampleWatch = sampleFamily.copy(
     updates = Updates(apps = sampleFamily.updates.apps.dropLast(1) + app("Weather", "2.3", "2.4", watch = true)),

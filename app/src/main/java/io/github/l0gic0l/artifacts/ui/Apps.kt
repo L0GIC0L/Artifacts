@@ -1,9 +1,18 @@
 package io.github.l0gic0l.artifacts.ui
 
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,26 +20,31 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,60 +59,115 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.l0gic0l.artifacts.install.AppRow
+import io.github.l0gic0l.artifacts.ui.components.AppBadge
+import io.github.l0gic0l.artifacts.ui.components.EmptyNote
+import io.github.l0gic0l.artifacts.ui.components.WavyProgress
 import io.github.l0gic0l.artifacts.ui.expressive.Badge
 import io.github.l0gic0l.artifacts.ui.expressive.SectionTitle
 import io.github.l0gic0l.artifacts.ui.expressive.ShapeBadge
+import io.github.l0gic0l.artifacts.ui.expressive.Stack
 import io.github.l0gic0l.artifacts.ui.expressive.arriving
 import io.github.l0gic0l.artifacts.ui.expressive.stackShape
 import io.github.l0gic0l.artifacts.ui.theme.corner
 import io.github.l0gic0l.artifacts.watch.Address
 
-/** The released apps: those for the phone, then the watch and those for it. */
-internal fun LazyListScope.apps(s: UiState, vm: MainViewModel) {
+/** The released apps for the phone, and unless they stand [beside] these, the updates, the watch and the apps for it. */
+internal fun LazyListScope.apps(s: UiState, vm: MainViewModel, beside: Boolean) {
     val searching = s.query.isNotBlank()
-    if (s.repos.isNotEmpty() && !searching) {
-        item(key = "updates") { UpdatesCard(s.updates, vm::updateAll, vm::replace, vm::stopUpdating, Modifier.animateItem().padding(bottom = 10.dp)) }
+    val looking = s.updates.apps.isEmpty() && (s.loadingRepos || s.updates.checking)
+    if (looking) {
+        item(key = "looking") { EmptyNote(AppIcons.InstallMobile, "Finding apps", if (s.signedIn) null else "Looking up what ${s.owner} has released", Modifier.animateItem(), busy = true) }
+    } else if (!searching && !beside) {
+        updates(s, vm)
     }
     val (watch, phone) = s.visibleApps.partition { it.watch }
     rows(phone, s, vm)
-    if (!searching) {
-        item(key = "watch title") { SectionTitle("Watch", Modifier.padding(top = 14.dp, bottom = 6.dp)) }
-        item(key = "watch") { WatchCard(s.watch, vm, Modifier.animateItem().padding(bottom = 10.dp)) }
-    }
-    rows(watch, s, vm)
-    if (s.visibleApps.isEmpty() && !s.loadingRepos && !s.updates.checking && s.reposError == null) {
+    if (s.visibleApps.isEmpty() && !looking && s.reposError == null) {
         item(key = "none") {
-            Text(if (searching) "No app of that name." else "No released apps.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (searching) {
+                EmptyNote(Icons.Default.Search, "No app of that name", null, Modifier.animateItem())
+            } else {
+                EmptyNote(AppIcons.InstallMobile, "No released apps", if (s.signedIn) null else "${s.owner} has not released an app yet. Settings, GitHub lists those of someone else.", Modifier.animateItem())
+            }
+        }
+    }
+    if (!beside) watch(watch, s, vm)
+}
+
+/** What stands beside the apps where there is room for two panes: the updates, the watch and the apps for it. */
+@Composable
+internal fun AppsAside(s: UiState, vm: MainViewModel) {
+    Surface(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize().statusBarsPadding(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            updates(s, vm)
+            watch(s.visibleApps.filter { it.watch }, s, vm)
         }
     }
 }
 
+private fun LazyListScope.updates(s: UiState, vm: MainViewModel) {
+    if (s.repos.isEmpty()) return
+    item(key = "updates") {
+        UpdatesCard(s.updates, vm::updateAll, vm::replace, vm::stopUpdating, Modifier.animateItem().arriving(0).padding(bottom = 10.dp))
+    }
+}
+
+private fun LazyListScope.watch(apps: List<AppRow>, s: UiState, vm: MainViewModel) {
+    if (s.query.isBlank()) {
+        item(key = "watch title") { SectionTitle("Watch", Modifier.padding(top = 14.dp, bottom = 6.dp)) }
+        item(key = "watch") { WatchCard(s.watch, vm, Modifier.animateItem().arriving(1).padding(bottom = 10.dp)) }
+    }
+    rows(apps, s, vm)
+}
+
 private fun LazyListScope.rows(apps: List<AppRow>, s: UiState, vm: MainViewModel) =
     itemsIndexed(apps, key = { _, app -> "${app.packageName} ${app.watch}" }) { i, app ->
-        AppCard(app, i, apps.size, busy = s.updates.running != null, onInstall = { app.pending?.let(vm::installApp) }, Modifier.animateItem().arriving(i))
+        val running = s.updates.running
+        AppCard(app, i, apps.size, busy = running != null, installing = running != null && running.label == app.pending?.label, onInstall = { app.pending?.let(vm::installApp) }, Modifier.animateItem().arriving(i + 1))
     }
 
+/** What the button of an app does. */
+private enum class AppAction { NONE, INSTALL, UPDATE, INSTALLING, OPEN }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AppCard(app: AppRow, index: Int, total: Int, busy: Boolean, onInstall: () -> Unit, modifier: Modifier) {
+private fun AppCard(app: AppRow, index: Int, total: Int, busy: Boolean, installing: Boolean, onInstall: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val pending = app.pending
     Surface(shape = stackShape(index, total), color = scheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            ShapeBadge(if (app.watch) Icons.Rounded.Watch else Icons.Rounded.Android, Badge.COOKIE, scheme.primaryContainer, scheme.onPrimaryContainer)
+            AppBadge(app, active = installing)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(app.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(status(app), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 if (app.installed == null && !app.repo.description.isNullOrBlank()) {
-                    Text(app.repo.description, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(app.repo.description, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.width(12.dp))
-            when {
-                pending?.otherKey == true -> Unit // The card on top explains it.
-                pending != null -> Button(onClick = onInstall, enabled = !busy) { Text(if (pending.from == null) "Install" else "Update") }
-                !app.watch && app.packageName != context.packageName -> FilledTonalButton(onClick = { open(context, app.packageName) }) { Text("Open") }
+            val action = when {
+                installing -> AppAction.INSTALLING
+                pending?.otherKey == true -> AppAction.NONE // The card with the updates explains it.
+                pending != null -> if (pending.from == null) AppAction.INSTALL else AppAction.UPDATE
+                !app.watch && app.installed != null && app.packageName != context.packageName -> AppAction.OPEN
+                else -> AppAction.NONE
+            }
+            val spring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+            val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(action, transitionSpec = { (scaleIn(spring, 0.7f) + fadeIn(fade)) togetherWith (scaleOut(spring, 0.7f) + fadeOut(fade)) }, contentAlignment = Alignment.Center, label = "action") { shown ->
+                when (shown) {
+                    AppAction.NONE -> Unit
+                    AppAction.INSTALLING -> LoadingIndicator()
+                    AppAction.INSTALL -> Button(onClick = onInstall, enabled = !busy) { Text("Install") }
+                    AppAction.UPDATE -> Button(onClick = onInstall, enabled = !busy) { Text("Update") }
+                    AppAction.OPEN -> FilledTonalButton(onClick = { open(context, app.packageName) }) { Text("Open") }
+                }
             }
         }
     }
@@ -123,7 +192,7 @@ private fun WatchCard(watch: WatchState, vm: MainViewModel, modifier: Modifier) 
     val scheme = MaterialTheme.colorScheme
     val connected = watch.apps != null
     Surface(shape = corner(24.dp), color = if (connected) scheme.secondaryContainer else scheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ShapeBadge(
                     Icons.Rounded.Watch, Badge.PUFFY, if (connected) scheme.primary else scheme.primaryContainer, if (connected) scheme.onPrimary else scheme.onPrimaryContainer,
@@ -152,7 +221,7 @@ private fun WatchCard(watch: WatchState, vm: MainViewModel, modifier: Modifier) 
             }
             watch.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.error) }
             when {
-                watch.searching -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                watch.searching -> WavyProgress(null)
                 connected -> Unit
                 watch.name == null -> Button(onClick = vm::startPairing, modifier = Modifier.fillMaxWidth()) { Text("Set up watch") }
                 else -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,7 +233,14 @@ private fun WatchCard(watch: WatchState, vm: MainViewModel, modifier: Modifier) 
     }
 }
 
+private val PAIR_STEPS = listOf(
+    "On the watch, open Settings, System, About, Versions, and tap Build number seven times. Some watches have About right in Settings.",
+    "Go back until you see Developer options and open it. Turn on ADB debugging, then Wireless debugging, and allow it for this Wi-Fi.",
+    "Under Wireless debugging, tap Pair new device, leave the code on show, and type it here.",
+)
+
 /** Walks through pairing. Most Wi-Fi networks let the phone find the watch; [Address]es typed in by hand are for the others. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun PairScreen(pairing: WatchState.Pairing, onPair: (String, Address?) -> Unit, onConnect: (Address) -> Unit, onClose: () -> Unit) {
     val links = LocalUriHandler.current
@@ -183,14 +259,14 @@ internal fun PairScreen(pairing: WatchState.Pairing, onPair: (String, Address?) 
                 ShapeBadge(Icons.Rounded.Watch, Badge.PUFFY, scheme.primaryContainer, scheme.onPrimaryContainer, size = 80.dp, active = pairing.busy)
                 Text(if (pairing.paired) "Connect the watch" else "Set up the watch", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 if (!pairing.paired) {
-                    listOf(
-                        "On the watch, open Settings, System, About, Versions, and tap Build number seven times. Some watches have About right in Settings.",
-                        "Go back until you see Developer options and open it. Turn on ADB debugging, then Wireless debugging, and allow it for this Wi-Fi.",
-                        "Under Wireless debugging, tap Pair new device, leave the code on show, and type it here.",
-                    ).forEachIndexed { i, step ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("${i + 1}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = scheme.primary)
-                            Text(step, style = MaterialTheme.typography.bodyMedium)
+                    Stack(PAIR_STEPS.withIndex().toList()) { (i, step), shape ->
+                        Surface(shape = shape, color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth().arriving(i)) {
+                            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Box(Modifier.size(36.dp).background(scheme.primaryContainer, MaterialShapes.Cookie9Sided.toShape()), contentAlignment = Alignment.Center) {
+                                    Text("${i + 1}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = scheme.onPrimaryContainer)
+                                }
+                                Text(step, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                     OutlinedTextField(
@@ -209,7 +285,7 @@ internal fun PairScreen(pairing: WatchState.Pairing, onPair: (String, Address?) 
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (pairing.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (pairing.busy) WavyProgress(null)
                 pairing.problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(onClick = onClose) { Text("Cancel") }
