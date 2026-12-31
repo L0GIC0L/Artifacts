@@ -1,6 +1,12 @@
 package io.github.l0gic0l.artifacts.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,9 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -175,6 +183,43 @@ internal fun UpdatesCard(updates: Updates, onUpdateAll: () -> Unit, onReplace: (
             },
             dismissButton = { TextButton(onClick = { replacing = null }) { Text("Cancel") } },
         )
+    }
+}
+
+/** Turns the daily look for updates on or off. To turn it on, Android may first have to ask whether the app may show notifications. */
+@Composable
+internal fun rememberNewsSwitch(set: (Boolean) -> Unit): (Boolean) -> Unit {
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        // After two refusals Android no longer asks, and answers no at once.
+        if (allowed) set(true) else Toast.makeText(context, "Allow notifications for Artifacts in Android's settings first", Toast.LENGTH_LONG).show()
+    }
+    return { on ->
+        val blocked = Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (on && blocked) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(on)
+    }
+}
+
+/** Asks once whether to tell of updates. Settings has the same switch. */
+@Composable
+internal fun NewsOffer(set: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val switch = rememberNewsSwitch(set)
+    Surface(shape = corner(24.dp), color = scheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ShapeBadge(Icons.Default.Notifications, Badge.COOKIE, scheme.primaryContainer, scheme.onPrimaryContainer)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Hear about updates?", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Looks once a day and shows a notification. Nothing is installed without you", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(onClick = { switch(false) }) { Text("No thanks") }
+                FilledTonalButton(onClick = { switch(true) }) { Text("Turn on") }
+            }
+        }
     }
 }
 

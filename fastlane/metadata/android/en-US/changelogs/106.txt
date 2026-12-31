@@ -1,0 +1,3 @@
+Tap an app to read what is new in it before you update.
+
+Artifacts can look for updates once a day and tell you with a notification. It asks once whether you want that, and Settings has the switch. Nothing is installed without you.

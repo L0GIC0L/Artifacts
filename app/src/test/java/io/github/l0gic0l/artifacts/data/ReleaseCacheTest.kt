@@ -8,7 +8,7 @@ import org.junit.Test
 
 class ReleaseCacheTest {
     private val repo = Repo(1, "notes", "octocat/notes", Owner("octocat"), pushedAt = "2026-12-24T18:06:32Z")
-    private val release = Release("v1.1", listOf(ReleaseAsset(7, "notes-1.1.apk", 10, "https://api.example.invalid/7", "https://example.invalid/notes-1.1.apk")))
+    private val release = Release("v1.1", assets = listOf(ReleaseAsset(7, "notes-1.1.apk", 10, "https://api.example.invalid/7", "https://example.invalid/notes-1.1.apk")))
     private val cache = ReleaseCache("octocat", listOf(repo), mapOf(1L to ReleaseCache.Latest(repo.pushedAt, release, 1000)), mapOf(7L to ApkId("com.example.notes", 5, "ab", watch = true)))
 
     @Test

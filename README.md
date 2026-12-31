@@ -21,6 +21,11 @@ GitHub answers 60 questions an hour to those who are not signed in, for all devi
 remembers what it was told, and only asks again about repositories that have changed. If the limit is reached, it says
 until when.
 
+Tap an app to read what is new in its latest release.
+
+With *Settings → Updates and installing → Tell me about updates* the app looks once a day and shows a notification, once
+for each new version. It installs nothing by itself.
+
 ### On a watch
 
 Apps made for Wear OS are listed under *Watch*. The phone installs them over Wi-Fi with Android's wireless debugging,
@@ -47,7 +52,7 @@ Only for private repositories, and for the test builds under *Builds*. Open *Set
 
 ## Installing test builds
 
-Settings (gear icon) → *Installing* → *Install with*:
+Settings (gear icon) → *Updates and installing* → *Install with*:
 
 - **App Manager** (default): hands the APK to
   [App Manager](https://github.com/MuntashirAkon/AppManager). Split bundles
@@ -99,6 +104,8 @@ Then in the repo: *Settings → Secrets and variables → Actions → New reposi
 | `SIGNING_KEY_PASSWORD` | the key password (same as above unless you set another) |
 
 Keep `release.jks` somewhere safe and out of git.
+
+What comes next is in [ROADMAP.md](ROADMAP.md).
 
 ## Releasing
 

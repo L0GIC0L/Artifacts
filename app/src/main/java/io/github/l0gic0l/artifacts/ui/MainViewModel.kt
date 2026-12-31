@@ -14,7 +14,6 @@ import io.github.l0gic0l.artifacts.data.InstallerChoice
 import io.github.l0gic0l.artifacts.data.LookStore
 import io.github.l0gic0l.artifacts.data.DEFAULT_OWNER
 import io.github.l0gic0l.artifacts.data.RateLimitException
-import io.github.l0gic0l.artifacts.data.Release
 import io.github.l0gic0l.artifacts.data.ReleaseCache
 import io.github.l0gic0l.artifacts.data.Repo
 import io.github.l0gic0l.artifacts.data.SettingsStore
@@ -23,10 +22,11 @@ import io.github.l0gic0l.artifacts.data.readApkId
 import io.github.l0gic0l.artifacts.install.AppRow
 import io.github.l0gic0l.artifacts.install.AppUpdate
 import io.github.l0gic0l.artifacts.install.Installer
+import io.github.l0gic0l.artifacts.install.ReleaseReader
 import io.github.l0gic0l.artifacts.install.ReleasedApk
+import io.github.l0gic0l.artifacts.install.UpdateCheck
 import io.github.l0gic0l.artifacts.install.Updater
 import io.github.l0gic0l.artifacts.install.WatchApps
-import io.github.l0gic0l.artifacts.install.apksFor
 import io.github.l0gic0l.artifacts.install.catalog
 import io.github.l0gic0l.artifacts.watch.Address
 import io.github.l0gic0l.artifacts.watch.LibAdb
@@ -40,13 +40,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -113,6 +109,12 @@ data class UiState(
     val updates: Updates = Updates(),
     val tab: Tab = Tab.APPS,
     val watch: WatchState = WatchState(),
+    /** Looks for updates once a day, and tells of them. */
+    val news: Boolean = false,
+    /** Nobody has said yet whether to do that. */
+    val offerNews: Boolean = false,
+    /** The app whose page is open, by [AppRow.key]. */
+    val openApp: String? = null,
 ) {
     val signedIn: Boolean get() = token.isNotBlank()
     /** GitHub gives builds only to those who are signed in. */
@@ -137,7 +139,7 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
     /** The APKs of all latest releases. */
     private var released: List<ReleasedApk> = emptyList()
     private var known = ReleaseCache()
-    private val knownFile get() = File(app.filesDir, "releases.json")
+    private val knownFile get() = ReleaseCache.file(app)
 
     private val store = SettingsStore(app)
     private val _state = MutableStateFlow(UiState())
@@ -167,9 +169,11 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
         viewModelScope.launch {
             val s = store.load()
             _state.update {
-                it.copy(loadingSettings = false, token = s.token, owner = s.owner, installer = s.installer, hideEmpty = s.hideEmpty, watch = WatchState(name = s.watch))
+                it.copy(loadingSettings = false, token = s.token, owner = s.owner, installer = s.installer, hideEmpty = s.hideEmpty, watch = WatchState(name = s.watch), news = s.news, offerNews = !s.newsAsked)
             }
             api = GitHubApi(s.token)
+            // Again each time, in case Android has dropped it.
+            if (online && s.news) UpdateCheck.schedule(app, true)
             known = withContext(Dispatchers.IO) { ReleaseCache.load(knownFile) }
             loadRepos()
             if (s.watch != null && online) connectWatch(quietly = true)
@@ -228,7 +232,7 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
         released = emptyList()
         downloadJobs.values.forEach { it.cancel() }
         downloadJobs.clear()
-        _state.update { UiState(loadingSettings = false, token = it.token, owner = it.owner, installer = it.installer, hideEmpty = it.hideEmpty, watch = it.watch) }
+        _state.update { UiState(loadingSettings = false, token = it.token, owner = it.owner, installer = it.installer, hideEmpty = it.hideEmpty, watch = it.watch, news = it.news, offerNews = it.offerNews) }
     }
 
     // --- Settings ------------------------------------------------------------
@@ -242,6 +246,16 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
         _state.update { it.copy(hideEmpty = value) }
         viewModelScope.launch { store.setHideEmpty(value) }
     }
+
+    /** Turns the daily look for updates on or off. */
+    fun setNews(value: Boolean) {
+        _state.update { it.copy(news = value, offerNews = false) }
+        UpdateCheck.schedule(app, value)
+        viewModelScope.launch { store.setNews(value) }
+    }
+
+    /** Opens the page of an app, or closes it. */
+    fun openApp(row: AppRow?) = _state.update { it.copy(openApp = row?.key) }
 
     fun setTab(value: Tab) = _state.update { it.copy(tab = value) }
 
@@ -314,50 +328,17 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
         updatesJob?.cancel()
         updatesJob = viewModelScope.launch {
             setUpdates { it.copy(checking = true, problems = emptyMap()) }
-            val gate = Semaphore(8)
-            val unreadable = AtomicInteger()
-            val limit = AtomicReference<Instant>()
-            val found = coroutineScope {
-                repos.map { repo -> async { gate.withPermit { releasedIn(api, repo, limit::set) ?: emptyList<ReleasedApk>().also { unreadable.incrementAndGet() } } } }.awaitAll()
+            val reader = ReleaseReader(api, known, _state.value.signedIn, updater.abis)
+            val found = try {
+                reader.read(repos)
+            } finally {
+                known = reader.known
             }
-            released = found.flatten()
+            released = found.apks
             refreshApps()
-            setUpdates { it.copy(checking = false, unreadable = unreadable.get(), limitedUntil = limit.get()) }
+            setUpdates { it.copy(checking = false, unreadable = found.unreadable, limitedUntil = found.limitedUntil) }
             val cache = known
             withContext(Dispatchers.IO) { ReleaseCache.save(knownFile, cache) }
-        }
-    }
-
-    /** The APKs of the latest release, or null if the token may not read it. */
-    private suspend fun releasedIn(api: GitHubApi, repo: Repo, limited: (Instant) -> Unit): List<ReleasedApk>? = try {
-        val release = latestRelease(api, repo, limited)
-        // Watches with the newest phones still run 32-bit code, which those phones no longer do.
-        apksFor(release?.assets.orEmpty(), updater.abis + WATCH_ABIS).mapNotNull { asset ->
-            try {
-                val id = known.apks[asset.id] ?: api.apkId(asset).also { known = known.copy(apks = known.apks + (asset.id to it)) }
-                ReleasedApk(repo, release!!.tag, asset, id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null // Not an APK, whatever its name says.
-            }
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        if (e is GitHubException && e.code == 403) null else emptyList()
-    }
-
-    /** The latest release, from memory if nothing can have changed or GitHub answers no more. */
-    private suspend fun latestRelease(api: GitHubApi, repo: Repo, limited: (Instant) -> Unit): Release? {
-        val now = System.currentTimeMillis()
-        // With a token there are questions enough to always ask.
-        if (!_state.value.signedIn) known.of(repo, now)?.let { return it.release }
-        return try {
-            api.latestRelease(repo.fullName).also { known = known.copy(latest = known.latest + (repo.id to ReleaseCache.Latest(repo.pushedAt, it, now))) }
-        } catch (e: RateLimitException) {
-            limited(e.until)
-            known.latest[repo.id]?.release
         }
     }
 
@@ -369,6 +350,7 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
 
     /** Apps may have come or gone while another app was in front. */
     fun resumed() {
+        UpdateCheck.clear(app)
         if (released.isEmpty() || _state.value.updates.running != null) return
         viewModelScope.launch { refreshApps() }
     }
@@ -665,7 +647,6 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
 internal fun clock(at: Instant): String = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).format(at.atZone(ZoneId.systemDefault()))
 
 private const val SEARCH_MS = 12_000L
-private val WATCH_ABIS = listOf("arm64-v8a", "armeabi-v7a")
 
 private fun Throwable.friendly(): String = when (this) {
     is RateLimitException -> "Checked too often for now. It works again at ${clock(until)}."

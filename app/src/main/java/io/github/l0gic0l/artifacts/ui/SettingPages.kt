@@ -7,6 +7,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -28,14 +29,18 @@ import io.github.l0gic0l.artifacts.ui.settings.settingGroup
 internal fun installPage(s: UiState, vm: MainViewModel): SettingPage {
     val context = LocalContext.current
     val hasAppManager = remember { Installer.isAppManagerInstalled(context) }
+    val switch = rememberNewsSwitch(vm::setNews)
     val note = when (s.installer) {
         InstallerChoice.APP_MANAGER -> if (hasAppManager) "Hands the APK to App Manager" else "App Manager is not installed, so Android's picker opens instead"
         InstallerChoice.SYSTEM -> "Needs “Install unknown apps” allowed for this app"
         InstallerChoice.ASK -> "Android's app picker opens for each APK"
     }
     return SettingPage(
-        "install", "Installing", "What opens an APK, and downloaded files", Icons.Rounded.InstallMobile, 158f,
+        "install", "Updates and installing", "Being told of updates, and what opens an APK", Icons.Rounded.InstallMobile, 158f,
         groups = listOf(
+            settingGroup {
+                toggle("Tell me about updates", "Looks once a day and shows a notification. Nothing is installed without you", Icons.Rounded.Notifications, s.news, words = "notification daily", set = switch)
+            },
             settingGroup {
                 pick("Install with", note, Icons.Rounded.InstallMobile, listOf("App Manager", "System", "Ask"), s.installer.ordinal) { vm.setInstaller(InstallerChoice.entries[it]) }
                 action("Clear downloaded files", "Removes the APKs kept from earlier downloads", Icons.Rounded.DeleteSweep, vm::clearDownloads)

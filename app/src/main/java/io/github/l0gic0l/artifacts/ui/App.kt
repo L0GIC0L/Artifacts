@@ -228,6 +228,10 @@ private fun MainScreen(s: UiState, prefs: UiPrefs, vm: MainViewModel) {
         }
     }
     if (showAbout) AboutDialog { showAbout = false }
+    s.updates.apps.firstOrNull { it.key == s.openApp }?.let { app ->
+        val running = s.updates.running
+        AppSheet(app, busy = running != null, installing = running != null && running.label == app.pending?.label, onInstall = { vm.openApp(null); app.pending?.let(vm::installApp) }) { vm.openApp(null) }
+    }
     if (askOwner) OwnerDialog(s.owner, vm::setOwner) { askOwner = false }
 }
 
@@ -623,7 +627,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
     )
 }
 
-private fun relative(iso: String): String = runCatching {
+internal fun relative(iso: String): String = runCatching {
     DateUtils.getRelativeTimeSpanString(
         Instant.parse(iso).toEpochMilli(),
         System.currentTimeMillis(),
