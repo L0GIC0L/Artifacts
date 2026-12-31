@@ -45,7 +45,7 @@ val sampleOpen = sampleState.copy(
 private fun app(name: String, from: String?, to: String, otherKey: Boolean = false, watch: Boolean = false, reachable: Boolean = true): AppRow {
     val asset = ReleaseAsset(1, "$name.apk", 12_000_000, "https://example.invalid/$name")
     val update = AppUpdate("com.example.$name", if (watch) "$name (watch)" else name, from, to, asset, otherKey, watch)
-    return AppRow(repo(name.hashCode().toLong(), name, 3).copy(description = "Made up to show how $name looks here"), update.packageName, name, watch, to, from, update.takeIf { reachable && from != to }, Release("v$to", "A calmer $name.\n\n- $name can be sorted by date or by name\n- Search finds words inside $name\n- Opens twice as fast\n\n**To install**: download it", ago(5)))
+    return AppRow(repo(name.hashCode().toLong(), name, 3).copy(description = "Made up to show how $name looks here"), update.packageName, name, watch, to, from, update.takeIf { reachable && from != to }, Release("v$to", "A calmer $name.\n\n- $name can be sorted by date or by name\n- Search finds words inside $name\n- Opens twice as fast\n\n**To install**: download it", ago(5)), asset)
 }
 
 /** Two installed apps have a newer release. */

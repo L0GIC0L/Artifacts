@@ -14,8 +14,8 @@ android {
         minSdk = 31
         targetSdk = 36
         // Raise both for each release. Builds up to 2 (1.0.2) took them from the CI run number.
-        versionCode = 106
-        versionName = "1.7.0"
+        versionCode = 107
+        versionName = "1.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -100,6 +100,9 @@ dependencies {
     implementation("com.github.MuntashirAkon:libadb-android:5c2acd4a0b")
     implementation("org.conscrypt:conscrypt-android:2.5.3")
     implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
+
+    // Works out the squares of a QR code.
+    implementation("com.google.zxing:core:3.5.4")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(composeBom)

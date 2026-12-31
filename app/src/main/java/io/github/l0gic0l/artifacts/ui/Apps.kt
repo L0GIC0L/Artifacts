@@ -1,6 +1,7 @@
 package io.github.l0gic0l.artifacts.ui
 
 import android.content.Context
+import android.content.Intent
 import android.text.format.Formatter
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -34,12 +35,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -63,12 +68,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.l0gic0l.artifacts.install.AppRow
 import io.github.l0gic0l.artifacts.install.whatIsNew
 import io.github.l0gic0l.artifacts.ui.components.AppBadge
 import io.github.l0gic0l.artifacts.ui.components.EmptyNote
+import io.github.l0gic0l.artifacts.ui.components.QrCode
 import io.github.l0gic0l.artifacts.ui.components.WavyProgress
 import io.github.l0gic0l.artifacts.ui.expressive.Badge
 import io.github.l0gic0l.artifacts.ui.expressive.SectionTitle
@@ -208,6 +215,8 @@ internal fun AppSheet(app: AppRow, busy: Boolean, installing: Boolean, onInstall
     val scheme = MaterialTheme.colorScheme
     val release = app.release
     val news = remember(release) { whatIsNew(release?.body) }
+    val link = app.link
+    var sharing by rememberSaveable { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -217,8 +226,11 @@ internal fun AppSheet(app: AppRow, busy: Boolean, installing: Boolean, onInstall
                     Text(app.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text(status(app), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
+                if (link != null) {
+                    FilledTonalIconToggleButton(sharing, onCheckedChange = { sharing = it }) { Icon(if (sharing) Icons.Default.Close else Icons.Default.Share, if (sharing) "Stop sharing" else "Share") }
+                }
             }
-            Surface(Modifier.fillMaxWidth().weight(1f, fill = false), shape = corner(24.dp), color = scheme.surfaceContainerHighest) {
+            if (sharing && link != null) ShareCard(app, link, Modifier.weight(1f, fill = false)) else Surface(Modifier.fillMaxWidth().weight(1f, fill = false), shape = corner(24.dp), color = scheme.surfaceContainerHighest) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("New in ${app.version}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     if (news.isEmpty()) Text("The release does not say.", style = MaterialTheme.typography.bodyMedium)
@@ -239,6 +251,24 @@ internal fun AppSheet(app: AppRow, busy: Boolean, installing: Boolean, onInstall
             }
         }
     }
+}
+
+/** Hands an app on: a code for a phone close by, and its link for one far away. */
+@Composable
+private fun ShareCard(app: AppRow, link: String, modifier: Modifier) {
+    val context = LocalContext.current
+    Surface(modifier.fillMaxWidth(), shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            QrCode(link, "QR code to download ${app.label}", Modifier.size(248.dp))
+            Text("Scan this with the camera of another Android phone to download ${app.label} ${app.version}. It asks there whether the browser may install apps.", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            FilledTonalButton(onClick = { send(context, app, link) }, modifier = Modifier.fillMaxWidth()) { Text("Send a link") }
+        }
+    }
+}
+
+private fun send(context: Context, app: AppRow, link: String) {
+    val text = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, app.label).putExtra(Intent.EXTRA_TEXT, "${app.label} ${app.version} for Android: $link")
+    runCatching { context.startActivity(Intent.createChooser(text, "Send ${app.label}")) }
 }
 
 private fun open(context: Context, packageName: String) {

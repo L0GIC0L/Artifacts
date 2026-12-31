@@ -21,7 +21,8 @@ GitHub answers 60 questions an hour to those who are not signed in, for all devi
 remembers what it was told, and only asks again about repositories that have changed. If the limit is reached, it says
 until when.
 
-Tap an app to read what is new in its latest release.
+Tap an app to read what is new in its latest release. *Share* there shows a QR code for another phone to download the
+app, which works without Artifacts, and sends the link to one that is further away.
 
 With *Settings → Updates and installing → Tell me about updates* the app looks once a day and shows a notification, once
 for each new version. It installs nothing by itself.

@@ -258,6 +258,38 @@ class AppTest {
     }
 
     @Test
+    fun anAppCanBeSharedByCodeAndByLink() {
+        install("Chess", "Notes")
+        open(state = sampleFamily)
+        go("Notes")
+        compose.onNodeWithContentDescription("Share").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("QR code to download Notes").assertIsDisplayed()
+        compose.onNodeWithText("New in 1.1").assertDoesNotExist()
+        picture("light-share")
+        go("Send a link")
+        @Suppress("DEPRECATION") val sent = shadowOf(compose.activity.application).nextStartedActivity.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertEquals("Notes 1.1 for Android: https://example.invalid/Notes", sent.getStringExtra(android.content.Intent.EXTRA_TEXT))
+    }
+
+    @Test
+    fun whatOthersCannotDownloadIsNotShared() {
+        val notes = sampleFamily.updates.apps.first { it.label == "Notes" }
+        assertEquals("https://example.invalid/Notes", notes.link)
+        assertNull(notes.copy(repo = notes.repo.copy(isPrivate = true)).link)
+        assertNull(notes.copy(watch = true).link)
+    }
+
+    /** The code says what it should, read by the library's own reader. */
+    @Test
+    fun theCodeLeadsToTheLink() {
+        val link = "https://github.com/octocat/notes/releases/download/v1.1/notes-1.1.apk"
+        val rows = io.github.l0gic0l.artifacts.ui.components.qrSquares(link)
+        val matrix = com.google.zxing.common.BitMatrix(rows.size).apply { rows.forEachIndexed { y, row -> row.forEachIndexed { x, black -> if (black) set(x, y) } } }
+        assertEquals(link, com.google.zxing.qrcode.decoder.Decoder().decode(matrix).text)
+    }
+
+    @Test
     fun updatesCanBeToldOf() {
         install("Chess", "Notes")
         open(state = sampleFamily.copy(offerNews = true))
