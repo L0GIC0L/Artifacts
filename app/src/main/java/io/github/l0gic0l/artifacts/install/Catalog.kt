@@ -1,11 +1,12 @@
 package io.github.l0gic0l.artifacts.install
 
 import io.github.l0gic0l.artifacts.data.ApkId
+import io.github.l0gic0l.artifacts.data.Release
 import io.github.l0gic0l.artifacts.data.ReleaseAsset
 import io.github.l0gic0l.artifacts.data.Repo
 
 /** One APK of a repository's latest release. */
-data class ReleasedApk(val repo: Repo, val tag: String, val asset: ReleaseAsset, val id: ApkId)
+data class ReleasedApk(val repo: Repo, val tag: String, val asset: ReleaseAsset, val id: ApkId, val release: Release? = null)
 
 /** A released app, and what is known of it on the phone or, for an app made for watches, on the watch. */
 data class AppRow(
@@ -18,7 +19,12 @@ data class AppRow(
     val installed: String?,
     /** What installs or updates it, or null if there is nothing to do. */
     val pending: AppUpdate?,
-)
+    /** The latest release, for what is new in it. */
+    val release: Release? = null,
+) {
+    /** One app can be there twice, for the phone and for the watch. */
+    val key get() = "$packageName $watch"
+}
 
 /** What is installed on a device: see [Updater] for the phone and [WatchApps] for the watch. */
 interface Device {
@@ -69,5 +75,5 @@ fun catalog(apks: List<ReleasedApk>, phone: Device, watch: Device?): List<AppRow
             packageName, if (forWatch) "$name (watch)" else name, installed?.let { it.versionName ?: "" }, version, best.asset,
             otherKey = best.id.certificate != null && installed?.certificates?.contains(best.id.certificate) == false, watch = forWatch,
         )
-        AppRow(best.repo, packageName, name, forWatch, version, installed?.let { it.versionName ?: "" }, pending)
+        AppRow(best.repo, packageName, name, forWatch, version, installed?.let { it.versionName ?: "" }, pending, best.release)
     }.sortedWith(compareBy({ it.watch }, { it.label.lowercase() }))

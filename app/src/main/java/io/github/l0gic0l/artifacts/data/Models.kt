@@ -49,6 +49,11 @@ data class WorkflowRun(
 @Serializable
 data class Release(
     @SerialName("tag_name") val tag: String,
+    /** What is new, in Markdown. */
+    val body: String? = null,
+    @SerialName("published_at") val publishedAt: String? = null,
+    /** Its page on GitHub. */
+    @SerialName("html_url") val page: String? = null,
     val assets: List<ReleaseAsset> = emptyList(),
 )
 

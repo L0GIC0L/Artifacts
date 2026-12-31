@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 
@@ -22,6 +23,10 @@ data class Settings(
     val hideEmpty: Boolean,
     /** The model of the paired watch, if there is one. */
     val watch: String? = null,
+    /** Looks for updates once a day, and tells of them. */
+    val news: Boolean = false,
+    /** Whether to do that has been asked. */
+    val newsAsked: Boolean = false,
 )
 
 /** The apps that come with this one, so that it works without any setup. */
@@ -36,6 +41,8 @@ class SettingsStore(private val context: Context) {
     private val installerKey = stringPreferencesKey("installer")
     private val hideEmptyKey = booleanPreferencesKey("hide_empty")
     private val watchKey = stringPreferencesKey("watch")
+    private val newsKey = booleanPreferencesKey("news")
+    private val toldKey = stringSetPreferencesKey("told")
 
     suspend fun load(): Settings {
         val p = context.dataStore.data.first()
@@ -46,6 +53,8 @@ class SettingsStore(private val context: Context) {
                 .getOrDefault(InstallerChoice.APP_MANAGER),
             hideEmpty = p[hideEmptyKey] ?: true,
             watch = p[watchKey],
+            news = p[newsKey] ?: false,
+            newsAsked = p[newsKey] != null,
         )
     }
 
@@ -53,5 +62,10 @@ class SettingsStore(private val context: Context) {
     suspend fun setOwner(value: String) = context.dataStore.edit { it[ownerKey] = value }
     suspend fun setInstaller(value: InstallerChoice) = context.dataStore.edit { it[installerKey] = value.name }
     suspend fun setHideEmpty(value: Boolean) = context.dataStore.edit { it[hideEmptyKey] = value }
+    suspend fun setNews(value: Boolean) = context.dataStore.edit { it[newsKey] = value }
+
+    /** The updates that a notification has told of, so that each is told once. */
+    suspend fun told(): Set<String> = context.dataStore.data.first()[toldKey].orEmpty()
+    suspend fun setTold(value: Set<String>) = context.dataStore.edit { it[toldKey] = value }
     suspend fun setWatch(value: String) = context.dataStore.edit { it[watchKey] = value }
 }

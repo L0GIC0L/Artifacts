@@ -27,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
 import io.github.l0gic0l.artifacts.data.AccentColor
 import io.github.l0gic0l.artifacts.data.Corners
 import io.github.l0gic0l.artifacts.data.InstallerChoice
@@ -240,6 +241,37 @@ class AppTest {
         assertNull(model.state.value.updates.running)
     }
 
+    @Test
+    fun anAppSaysWhatIsNewInIt() {
+        install("Chess", "Notes")
+        open(state = sampleFamily)
+        go("Notes")
+        compose.onNodeWithText("New in 1.1").assertIsDisplayed()
+        compose.onNodeWithText("• Notes can be sorted by date or by name").assertIsDisplayed()
+        compose.onNodeWithText("See on GitHub").assertIsDisplayed()
+        picture("light-app")
+        // The sheet is a window of its own, with its own way back.
+        Espresso.pressBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("New in 1.1").assertDoesNotExist()
+        assertNull(model.state.value.openApp)
+    }
+
+    @Test
+    fun updatesCanBeToldOf() {
+        install("Chess", "Notes")
+        open(state = sampleFamily.copy(offerNews = true))
+        picture("light-news")
+        go("No thanks")
+        compose.onNodeWithText("Hear about updates?").assertDoesNotExist()
+        assertFalse(model.state.value.news)
+        shadowOf(compose.activity.application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        settings()
+        go("Updates and installing")
+        go("Tell me about updates")
+        assertTrue(model.state.value.news)
+    }
+
     /** With room for two panes the apps lie beside what there is to do with them. */
     @Test
     @Config(qualifiers = "w841dp-h701dp-xhdpi")
@@ -314,7 +346,7 @@ class AppTest {
     fun signingOutLeavesThePublicApps() {
         open()
         settings()
-        go("Installing")
+        go("Updates and installing")
         picture("light-install")
         back()
         go("GitHub")

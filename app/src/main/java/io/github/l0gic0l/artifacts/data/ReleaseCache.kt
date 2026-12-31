@@ -1,5 +1,6 @@
 package io.github.l0gic0l.artifacts.data
 
+import android.content.Context
 import java.io.File
 import kotlinx.serialization.Serializable
 
@@ -26,6 +27,9 @@ data class ReleaseCache(
 
     companion object {
         private const val DAY_MS = 24 * 60 * 60 * 1000L
+
+        /** Where it is kept, for the app and its daily look for updates alike. */
+        fun file(context: Context) = File(context.filesDir, "releases.json")
 
         fun load(file: File): ReleaseCache = runCatching { GitHubApi.json.decodeFromString<ReleaseCache>(file.readText()) }.getOrDefault(ReleaseCache())
         fun save(file: File, cache: ReleaseCache) { runCatching { file.writeText(GitHubApi.json.encodeToString(serializer(), cache)) } }

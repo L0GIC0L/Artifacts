@@ -1,6 +1,7 @@
 package io.github.l0gic0l.artifacts.ui
 
 import android.content.Context
+import android.text.format.Formatter
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -9,6 +10,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,20 +37,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +66,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.l0gic0l.artifacts.install.AppRow
+import io.github.l0gic0l.artifacts.install.whatIsNew
 import io.github.l0gic0l.artifacts.ui.components.AppBadge
 import io.github.l0gic0l.artifacts.ui.components.EmptyNote
 import io.github.l0gic0l.artifacts.ui.components.WavyProgress
@@ -67,7 +75,7 @@ import io.github.l0gic0l.artifacts.ui.expressive.SectionTitle
 import io.github.l0gic0l.artifacts.ui.expressive.ShapeBadge
 import io.github.l0gic0l.artifacts.ui.expressive.Stack
 import io.github.l0gic0l.artifacts.ui.expressive.arriving
-import io.github.l0gic0l.artifacts.ui.expressive.stackShape
+import io.github.l0gic0l.artifacts.ui.expressive.pressedStackShape
 import io.github.l0gic0l.artifacts.ui.theme.corner
 import io.github.l0gic0l.artifacts.watch.Address
 
@@ -114,6 +122,10 @@ private fun LazyListScope.updates(s: UiState, vm: MainViewModel) {
     item(key = "updates") {
         UpdatesCard(s.updates, vm::updateAll, vm::replace, vm::stopUpdating, Modifier.animateItem().arriving(0).padding(bottom = 10.dp))
     }
+    // Of no use before there is an app that could get an update.
+    if (s.offerNews && s.updates.apps.any { it.installed != null }) {
+        item(key = "news") { NewsOffer(vm::setNews, Modifier.animateItem().arriving(1).padding(bottom = 10.dp)) }
+    }
 }
 
 private fun LazyListScope.watch(apps: List<AppRow>, s: UiState, vm: MainViewModel) {
@@ -125,23 +137,35 @@ private fun LazyListScope.watch(apps: List<AppRow>, s: UiState, vm: MainViewMode
 }
 
 private fun LazyListScope.rows(apps: List<AppRow>, s: UiState, vm: MainViewModel) =
-    itemsIndexed(apps, key = { _, app -> "${app.packageName} ${app.watch}" }) { i, app ->
+    itemsIndexed(apps, key = { _, app -> app.key }) { i, app ->
         val running = s.updates.running
-        AppCard(app, i, apps.size, busy = running != null, installing = running != null && running.label == app.pending?.label, onInstall = { app.pending?.let(vm::installApp) }, Modifier.animateItem().arriving(i + 1))
+        AppCard(app, i, apps.size, busy = running != null, installing = running != null && running.label == app.pending?.label, onInstall = { app.pending?.let(vm::installApp) }, onOpen = { vm.openApp(app) }, Modifier.animateItem().arriving(i + 1))
     }
 
 /** What the button of an app does. */
 private enum class AppAction { NONE, INSTALL, UPDATE, INSTALLING, OPEN }
 
+private fun actionFor(app: AppRow, installing: Boolean, context: Context): AppAction {
+    val pending = app.pending
+    return when {
+        installing -> AppAction.INSTALLING
+        pending?.otherKey == true -> AppAction.NONE // The card with the updates explains it.
+        pending != null -> if (pending.from == null) AppAction.INSTALL else AppAction.UPDATE
+        !app.watch && app.installed != null && app.packageName != context.packageName -> AppAction.OPEN
+        else -> AppAction.NONE
+    }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AppCard(app: AppRow, index: Int, total: Int, busy: Boolean, installing: Boolean, onInstall: () -> Unit, modifier: Modifier) {
+private fun AppCard(app: AppRow, index: Int, total: Int, busy: Boolean, installing: Boolean, onInstall: () -> Unit, onOpen: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scheme = MaterialTheme.colorScheme
-    val pending = app.pending
-    Surface(shape = stackShape(index, total), color = scheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
+    Surface(onClick = onOpen, interactionSource = interaction, shape = pressedStackShape(index, total, pressed), color = scheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppBadge(app, active = installing)
+            AppBadge(app, active = installing || pressed)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(app.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -151,13 +175,7 @@ private fun AppCard(app: AppRow, index: Int, total: Int, busy: Boolean, installi
                 }
             }
             Spacer(Modifier.width(12.dp))
-            val action = when {
-                installing -> AppAction.INSTALLING
-                pending?.otherKey == true -> AppAction.NONE // The card with the updates explains it.
-                pending != null -> if (pending.from == null) AppAction.INSTALL else AppAction.UPDATE
-                !app.watch && app.installed != null && app.packageName != context.packageName -> AppAction.OPEN
-                else -> AppAction.NONE
-            }
+            val action = actionFor(app, installing, context)
             val spring = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
             val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             AnimatedContent(action, transitionSpec = { (scaleIn(spring, 0.7f) + fadeIn(fade)) togetherWith (scaleOut(spring, 0.7f) + fadeOut(fade)) }, contentAlignment = Alignment.Center, label = "action") { shown ->
@@ -179,6 +197,48 @@ private fun status(app: AppRow): String = when {
     app.pending != null -> app.version
     app.installed != null -> "${app.installed.ifEmpty { app.version }} · up to date"
     else -> "${app.version} · connect the watch to install"
+}
+
+/** What is new in an app's latest release, with the button of its row. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppSheet(app: AppRow, busy: Boolean, installing: Boolean, onInstall: () -> Unit, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val links = LocalUriHandler.current
+    val scheme = MaterialTheme.colorScheme
+    val release = app.release
+    val news = remember(release) { whatIsNew(release?.body) }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppBadge(app, active = installing)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(app.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(status(app), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                }
+            }
+            Surface(Modifier.fillMaxWidth().weight(1f, fill = false), shape = corner(24.dp), color = scheme.surfaceContainerHighest) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("New in ${app.version}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    if (news.isEmpty()) Text("The release does not say.", style = MaterialTheme.typography.bodyMedium)
+                    news.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    val facts = listOfNotNull(release?.publishedAt?.let { "Released ${relative(it)}" }, app.pending?.let { Formatter.formatShortFileSize(context, it.asset.size) })
+                    if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val main = Modifier.weight(1f)
+                when (actionFor(app, installing, context)) {
+                    AppAction.INSTALL -> Button(onClick = onInstall, enabled = !busy, modifier = main) { Text("Install") }
+                    AppAction.UPDATE -> Button(onClick = onInstall, enabled = !busy, modifier = main) { Text("Update") }
+                    AppAction.OPEN -> FilledTonalButton(onClick = { onClose(); open(context, app.packageName) }, modifier = main) { Text("Open") }
+                    AppAction.NONE, AppAction.INSTALLING -> Spacer(main)
+                }
+                TextButton(onClick = { runCatching { links.openUri(release?.page ?: "https://github.com/${app.repo.fullName}") } }) { Text("See on GitHub") }
+            }
+        }
+    }
 }
 
 private fun open(context: Context, packageName: String) {
