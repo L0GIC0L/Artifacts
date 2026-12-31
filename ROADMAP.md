@@ -7,6 +7,7 @@ Work goes from the top down, in small releases. The order changes when using the
 
 ## Done
 
+- **1.8.0** Share an app with a QR code or a link, also with a phone that does not have Artifacts.
 - **1.7.0** What is new in an app, on a tap. A daily look for updates with a notification, if wanted.
 
 ## Next
@@ -15,7 +16,6 @@ Work goes from the top down, in small releases. The order changes when using the
   as Android allows that without a question. Off unless turned on.
 - **Go back a version.** The earlier releases of an app with what each one brought. Android only installs an older
   version after uninstalling the newer one, so this comes with the same warning about data as replacing a test build.
-- **Share an app.** A link and a QR code to the latest release, for a phone that does not have Artifacts yet.
 
 ## Later
 

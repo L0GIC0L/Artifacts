@@ -1,0 +1,1 @@
+Share an app. Tap an app, then the share button: another Android phone scans the QR code and downloads it, also without Artifacts. Send a link does the same for a phone further away.

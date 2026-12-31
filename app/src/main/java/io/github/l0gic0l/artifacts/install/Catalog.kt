@@ -21,7 +21,12 @@ data class AppRow(
     val pending: AppUpdate?,
     /** The latest release, for what is new in it. */
     val release: Release? = null,
+    /** The file of that release for this device. */
+    val asset: ReleaseAsset? = null,
 ) {
+    /** Where anyone can download it, for sharing. A private repository opens to its owner alone, and a watch cannot use a link. */
+    val link get() = asset?.publicUrl?.takeIf { !repo.isPrivate && !watch }
+
     /** One app can be there twice, for the phone and for the watch. */
     val key get() = "$packageName $watch"
 }
@@ -75,5 +80,5 @@ fun catalog(apks: List<ReleasedApk>, phone: Device, watch: Device?): List<AppRow
             packageName, if (forWatch) "$name (watch)" else name, installed?.let { it.versionName ?: "" }, version, best.asset,
             otherKey = best.id.certificate != null && installed?.certificates?.contains(best.id.certificate) == false, watch = forWatch,
         )
-        AppRow(best.repo, packageName, name, forWatch, version, installed?.let { it.versionName ?: "" }, pending, best.release)
+        AppRow(best.repo, packageName, name, forWatch, version, installed?.let { it.versionName ?: "" }, pending, best.release, best.asset)
     }.sortedWith(compareBy({ it.watch }, { it.label.lowercase() }))
