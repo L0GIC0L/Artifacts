@@ -237,6 +237,7 @@ internal fun AppSheet(app: AppRow, busy: Boolean, installing: Boolean, onInstall
                     news.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     val facts = listOfNotNull(release?.publishedAt?.let { "Released ${relative(it)}" }, app.pending?.let { Formatter.formatShortFileSize(context, it.asset.size) })
                     if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    if (app.asset?.sha256 != null) Text("Downloads are compared with the fingerprint GitHub keeps of this file.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

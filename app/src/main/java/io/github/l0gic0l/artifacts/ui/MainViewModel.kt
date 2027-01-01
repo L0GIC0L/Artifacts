@@ -8,6 +8,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.l0gic0l.artifacts.data.ApkId
 import io.github.l0gic0l.artifacts.data.Artifact
+import io.github.l0gic0l.artifacts.data.DamagedFileException
 import io.github.l0gic0l.artifacts.data.GitHubApi
 import io.github.l0gic0l.artifacts.data.GitHubException
 import io.github.l0gic0l.artifacts.data.InstallerChoice
@@ -393,7 +394,7 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
                             File(dir, "${update.asset.id}.apk")
                         }
                         var lastReported = 0L
-                        api.download(api.fileUrl(update.asset), apk, GitHubApi.FILE) { read, _ ->
+                        api.download(update.asset, apk) { read ->
                             if (read - lastReported >= 256 * 1024) {
                                 lastReported = read
                                 setUpdates { it.copy(running = step.copy(fraction = read.toFloat() / update.asset.size)) }
@@ -667,6 +668,7 @@ private fun Throwable.friendly(): String = when (this) {
         410 -> "This artifact has expired (410)."
         else -> "GitHub error $code"
     }
+    is DamagedFileException -> "What arrived is not the file that was released, so it was not installed. Try again."
     is UnknownHostException -> "No connection. Check the internet and try again."
     is IOException -> "Network error: ${message ?: javaClass.simpleName}"
     else -> message ?: javaClass.simpleName

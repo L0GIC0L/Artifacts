@@ -1,6 +1,7 @@
 package io.github.l0gic0l.artifacts.data
 
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -83,7 +84,22 @@ private fun parseCertificate(pairs: ByteArray): String? {
     return sha256(bytes)
 }
 
-internal fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+internal fun sha256(bytes: ByteArray) = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+internal fun sha256(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+        }
+    }
+    return hex(digest.digest())
+}
+
+private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
 /** The next [length] bytes, by default as many as the number before them says. */
 private fun ByteBuffer.part(length: Int = getInt()): ByteBuffer {

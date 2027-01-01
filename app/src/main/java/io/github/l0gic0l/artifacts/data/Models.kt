@@ -66,4 +66,8 @@ data class ReleaseAsset(
     val url: String,
     /** Where anyone can download the file of a public repo, without it counting as a question to GitHub's API. */
     @SerialName("browser_download_url") val publicUrl: String = url,
-)
+    /** What GitHub worked out from the file when it was uploaded, as "sha256:…". Files from before mid-2025 have none. */
+    val digest: String? = null,
+) {
+    val sha256 get() = digest?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
+}

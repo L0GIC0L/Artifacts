@@ -17,6 +17,9 @@ open class GitHubException(val code: Int, message: String) : IOException(message
 /** GitHub answers no more questions before [until]. */
 class RateLimitException(code: Int, val until: Instant) : GitHubException(code, "Rate limit")
 
+/** A file came that is not the one that was uploaded. */
+class DamagedFileException : IOException("Not the file that was released")
+
 /** GitHub as seen with [token], or as anyone sees it if that is blank. */
 class GitHubApi(private val token: String = "", private val api: String = "https://api.github.com", private val web: String = "https://github.com") {
     private val signedIn = token.isNotBlank()
@@ -122,6 +125,15 @@ class GitHubApi(private val token: String = "", private val api: String = "https
                 }
             }
         }
+
+    /** Downloads the file of a release to [dest], and refuses one that is not what was uploaded, as far as GitHub knows that. */
+    suspend fun download(asset: ReleaseAsset, dest: File, onProgress: (read: Long) -> Unit = {}) {
+        download(fileUrl(asset), dest, FILE) { read, _ -> onProgress(read) }
+        val expected = asset.sha256 ?: return
+        if (withContext(Dispatchers.IO) { sha256(dest) }.equals(expected, ignoreCase = true)) return
+        dest.delete()
+        throw DamagedFileException()
+    }
 
     companion object {
         const val FILE = "application/octet-stream"
