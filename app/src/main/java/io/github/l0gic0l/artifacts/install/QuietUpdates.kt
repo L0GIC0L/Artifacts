@@ -30,7 +30,7 @@ object QuietUpdates {
                         dir.mkdirs()
                         File(dir, "${update.asset.id}.apk")
                     }
-                    api.download(api.fileUrl(update.asset), apk, GitHubApi.FILE) { _, _ -> }
+                    api.download(update.asset, apk)
                     if (!withoutQuestion { asked -> phone.install(apk, update.packageName, gently = true) { asked() } }) continue
                     installed += update
                     done(installed)

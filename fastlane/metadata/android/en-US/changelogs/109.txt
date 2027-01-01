@@ -1,0 +1,1 @@
+Safer downloads: every file is compared with the fingerprint GitHub keeps of it before it is installed, on the phone and on the watch.

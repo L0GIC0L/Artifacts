@@ -74,6 +74,8 @@ installer, whatever *Install with* says. Android asks once for each app, and lat
 without a question.
 
 - Only releases count, not Actions artifacts, since those are usually signed with another key.
+- Every download is compared with the SHA-256 fingerprint that GitHub keeps of the file, and is not installed if they
+  differ.
 - A copy with another signature, such as a test build, is left out of *Update all*. The card offers **Uninstall and
   install release** for it, which deletes that app's data after a warning.
 

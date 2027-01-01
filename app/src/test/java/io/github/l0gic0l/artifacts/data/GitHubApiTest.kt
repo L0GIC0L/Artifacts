@@ -1,11 +1,13 @@
 package io.github.l0gic0l.artifacts.data
 
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -52,6 +54,24 @@ class GitHubApiTest {
         server.enqueue(leadsTo("/repositories/1/releases/latest", 301))
         server.enqueue(json("""{"tag_name":"v1.1","assets":[]}"""))
         assertEquals("v1.1", anyone.latestRelease("octocat/notes")?.tag)
+    }
+
+    @Test
+    fun aDamagedFileIsRefused() = runBlocking {
+        val file = File.createTempFile("notes", ".apk")
+        val known = asset.copy(digest = "sha256:" + sha256("good".toByteArray()).uppercase())
+        server.enqueue(json("good"))
+        anyone.download(known, file)
+        assertEquals("good", file.readText())
+        server.enqueue(json("gone"))
+        assertThrows(DamagedFileException::class.java) { runBlocking { anyone.download(known, file) } }
+        assertFalse(file.exists())
+        // GitHub has nothing to say about older files.
+        server.enqueue(json("gone"))
+        anyone.download(asset, file)
+        assertEquals("gone", file.readText())
+        file.delete()
+        Unit
     }
 
     @Test
