@@ -87,7 +87,7 @@ class UpdaterTest {
 
     /** Runs an install, and answers as Android does with [statuses], one after another. */
     private fun install(vararg statuses: Pair<Int, String?>) = run(statuses) { confirm ->
-        updater.install(File(app.cacheDir, "a.apk").apply { writeText("apk") }, "com.example.notes", confirm)
+        updater.install(File(app.cacheDir, "a.apk").apply { writeText("apk") }, "com.example.notes", confirm = confirm)
     }
 
     @Test

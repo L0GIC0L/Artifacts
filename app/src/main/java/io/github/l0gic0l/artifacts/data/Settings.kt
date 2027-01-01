@@ -27,6 +27,8 @@ data class Settings(
     val news: Boolean = false,
     /** Whether to do that has been asked. */
     val newsAsked: Boolean = false,
+    /** Installs updates by itself while the phone charges on Wi-Fi. */
+    val quiet: Boolean = false,
 )
 
 /** The apps that come with this one, so that it works without any setup. */
@@ -42,6 +44,7 @@ class SettingsStore(private val context: Context) {
     private val hideEmptyKey = booleanPreferencesKey("hide_empty")
     private val watchKey = stringPreferencesKey("watch")
     private val newsKey = booleanPreferencesKey("news")
+    private val quietKey = booleanPreferencesKey("quiet_updates")
     private val toldKey = stringSetPreferencesKey("told")
 
     suspend fun load(): Settings {
@@ -55,6 +58,7 @@ class SettingsStore(private val context: Context) {
             watch = p[watchKey],
             news = p[newsKey] ?: false,
             newsAsked = p[newsKey] != null,
+            quiet = p[quietKey] ?: false,
         )
     }
 
@@ -63,6 +67,7 @@ class SettingsStore(private val context: Context) {
     suspend fun setInstaller(value: InstallerChoice) = context.dataStore.edit { it[installerKey] = value.name }
     suspend fun setHideEmpty(value: Boolean) = context.dataStore.edit { it[hideEmptyKey] = value }
     suspend fun setNews(value: Boolean) = context.dataStore.edit { it[newsKey] = value }
+    suspend fun setQuiet(value: Boolean) = context.dataStore.edit { it[quietKey] = value }
 
     /** The updates that a notification has told of, so that each is told once. */
     suspend fun told(): Set<String> = context.dataStore.data.first()[toldKey].orEmpty()

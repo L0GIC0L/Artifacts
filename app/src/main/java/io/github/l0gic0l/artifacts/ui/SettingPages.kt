@@ -3,6 +3,7 @@ package io.github.l0gic0l.artifacts.ui
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FilterAlt
 import androidx.compose.material.icons.rounded.InstallMobile
@@ -39,7 +40,8 @@ internal fun installPage(s: UiState, vm: MainViewModel): SettingPage {
         "install", "Updates and installing", "Being told of updates, and what opens an APK", Icons.Rounded.InstallMobile, 158f,
         groups = listOf(
             settingGroup {
-                toggle("Tell me about updates", "Looks once a day and shows a notification. Nothing is installed without you", Icons.Rounded.Notifications, s.news, words = "notification daily", set = switch)
+                toggle("Tell me about updates", "Looks once a day and shows a notification", Icons.Rounded.Notifications, s.news, words = "notification daily", set = switch)
+                toggle("Update while charging", "Installs updates by itself on Wi-Fi while nobody uses the phone. Only for apps that Artifacts has installed or updated before", Icons.Rounded.BatteryChargingFull, s.quiet, words = "automatic auto install night", set = vm::setQuiet)
             },
             settingGroup {
                 pick("Install with", note, Icons.Rounded.InstallMobile, listOf("App Manager", "System", "Ask"), s.installer.ordinal) { vm.setInstaller(InstallerChoice.entries[it]) }
