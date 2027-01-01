@@ -302,6 +302,10 @@ class AppTest {
         go("Updates and installing")
         go("Tell me about updates")
         assertTrue(model.state.value.news)
+        assertFalse(model.state.value.quiet)
+        go("Update while charging")
+        assertTrue(model.state.value.quiet)
+        picture("light-settings-updates")
     }
 
     /** With room for two panes the apps lie beside what there is to do with them. */

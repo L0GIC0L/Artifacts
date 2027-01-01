@@ -113,6 +113,8 @@ data class UiState(
     val news: Boolean = false,
     /** Nobody has said yet whether to do that. */
     val offerNews: Boolean = false,
+    /** Installs updates by itself while the phone charges on Wi-Fi. */
+    val quiet: Boolean = false,
     /** The app whose page is open, by [AppRow.key]. */
     val openApp: String? = null,
 ) {
@@ -169,11 +171,12 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
         viewModelScope.launch {
             val s = store.load()
             _state.update {
-                it.copy(loadingSettings = false, token = s.token, owner = s.owner, installer = s.installer, hideEmpty = s.hideEmpty, watch = WatchState(name = s.watch), news = s.news, offerNews = !s.newsAsked)
+                it.copy(loadingSettings = false, token = s.token, owner = s.owner, installer = s.installer, hideEmpty = s.hideEmpty, watch = WatchState(name = s.watch), news = s.news, offerNews = !s.newsAsked, quiet = s.quiet)
             }
             api = GitHubApi(s.token)
             // Again each time, in case Android has dropped it.
             if (online && s.news) UpdateCheck.schedule(app, true)
+            if (online && s.quiet) UpdateCheck.scheduleQuiet(app, true)
             known = withContext(Dispatchers.IO) { ReleaseCache.load(knownFile) }
             loadRepos()
             if (s.watch != null && online) connectWatch(quietly = true)
@@ -232,7 +235,7 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
         released = emptyList()
         downloadJobs.values.forEach { it.cancel() }
         downloadJobs.clear()
-        _state.update { UiState(loadingSettings = false, token = it.token, owner = it.owner, installer = it.installer, hideEmpty = it.hideEmpty, watch = it.watch, news = it.news, offerNews = it.offerNews) }
+        _state.update { UiState(loadingSettings = false, token = it.token, owner = it.owner, installer = it.installer, hideEmpty = it.hideEmpty, watch = it.watch, news = it.news, offerNews = it.offerNews, quiet = it.quiet) }
     }
 
     // --- Settings ------------------------------------------------------------
@@ -252,6 +255,13 @@ class MainViewModel @JvmOverloads constructor(private val app: Application, priv
         _state.update { it.copy(news = value, offerNews = false) }
         UpdateCheck.schedule(app, value)
         viewModelScope.launch { store.setNews(value) }
+    }
+
+    /** Turns on or off that updates go in by themselves. */
+    fun setQuiet(value: Boolean) {
+        _state.update { it.copy(quiet = value) }
+        UpdateCheck.scheduleQuiet(app, value)
+        viewModelScope.launch { store.setQuiet(value) }
     }
 
     /** Opens the page of an app, or closes it. */

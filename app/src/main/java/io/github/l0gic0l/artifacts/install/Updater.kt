@@ -60,15 +60,22 @@ class Updater(private val context: Context) : Device {
         )
     }
 
+    /** Whether this app installed or last updated [packageName]. Only then does Android let it update that without a question. */
+    fun isMine(packageName: String): Boolean = try {
+        packages.getInstallSourceInfo(packageName).installingPackageName == context.packageName
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
     /** Uninstalls [packageName], which deletes its data. Android asks first, by [confirm]. Returns what went wrong, or null. */
     suspend fun uninstall(packageName: String, confirm: (Intent) -> Unit): String? =
         outcome("UNINSTALLED.$packageName", confirm) { packages.packageInstaller.uninstall(packageName, it) }
 
     /**
      * Installs [apk] as [packageName], over an older version if there is one. Android wants a yes the first time for each app: [confirm] gets the screen that
-     * asks for it. Returns what went wrong, or null.
+     * asks for it. [gently] leaves an app alone that is in use, as far as Android can tell. Returns what went wrong, or null.
      */
-    suspend fun install(apk: File, packageName: String, confirm: (Intent) -> Unit): String? {
+    suspend fun install(apk: File, packageName: String, gently: Boolean = false, confirm: (Intent) -> Unit): String? {
         val installer = packages.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(packageName)
@@ -86,7 +93,13 @@ class Updater(private val context: Context) : Device {
                     }
                 }
             }
-            return outcome("INSTALLED.$id", confirm) { result -> installer.openSession(id).use { it.commit(result) } }
+            return outcome("INSTALLED.$id", confirm) { result ->
+                if (gently && Build.VERSION.SDK_INT >= 34) {
+                    installer.commitSessionAfterInstallConstraintsAreMet(id, result, PackageInstaller.InstallConstraints.GENTLE_UPDATE, GENTLE_WAIT_MS)
+                } else {
+                    installer.openSession(id).use { it.commit(result) }
+                }
+            }
         } finally {
             // Does nothing to a session that is done.
             runCatching { installer.abandonSession(id) }
@@ -120,6 +133,9 @@ class Updater(private val context: Context) : Device {
         }
 
     companion object {
+        /** How long an app may stay in use before its update is put off. */
+        private const val GENTLE_WAIT_MS = 60_000L
+
         internal fun problem(status: Int, message: String?): String? = when {
             status == PackageInstaller.STATUS_SUCCESS -> null
             status == PackageInstaller.STATUS_FAILURE_ABORTED -> "Not confirmed"

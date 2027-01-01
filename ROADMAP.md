@@ -7,21 +7,20 @@ Work goes from the top down, in small releases. The order changes when using the
 
 ## Done
 
+- **1.9.0** Updates that go in by themselves while the phone charges on Wi-Fi, if turned on.
 - **1.8.0** Share an app with a QR code or a link, also with a phone that does not have Artifacts.
 - **1.7.0** What is new in an app, on a tap. A daily look for updates with a notification, if wanted.
 
 ## Next
 
-- **Updates without waiting.** With a second switch, download and install updates while the phone charges on Wi-Fi, as far
-  as Android allows that without a question. Off unless turned on.
 - **Go back a version.** The earlier releases of an app with what each one brought. Android only installs an older
   version after uninstalling the newer one, so this comes with the same warning about data as replacing a test build.
+- **Check a download** against the checksum GitHub publishes, and say so on the app's page.
 
 ## Later
 
 - More than one account at once, each with a heading of its own.
 - Hide apps nobody in the house wants, so that they do not count as something to install.
-- Check a download against the checksum GitHub publishes, and say so on the app's page.
 - A Quick Settings tile that says how many updates there are.
 - Updates for the watch when phone and watch are both charging.
 

@@ -1,6 +1,7 @@
 package io.github.l0gic0l.artifacts.install
 
 import android.app.NotificationManager
+import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.Context
 import android.Manifest
@@ -11,6 +12,7 @@ import io.github.l0gic0l.artifacts.data.Owner
 import io.github.l0gic0l.artifacts.data.ReleaseAsset
 import io.github.l0gic0l.artifacts.data.ReleaseCache
 import io.github.l0gic0l.artifacts.data.Repo
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -79,6 +81,44 @@ class NewsTest {
         assertTrue(job.isPersisted)
         UpdateCheck.schedule(app, false)
         assertNull(jobs.getPendingJob(1))
+    }
+
+    @Test
+    fun installsByItselfOnlyWhileChargingOnWifiAndUnused() {
+        val jobs = app.getSystemService(JobScheduler::class.java)
+        UpdateCheck.scheduleQuiet(app, true)
+        val job = jobs.getPendingJob(2)!!
+        assertTrue(job.isRequireCharging)
+        assertTrue(job.isRequireDeviceIdle)
+        assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, job.networkType)
+        UpdateCheck.scheduleQuiet(app, false)
+        assertNull(jobs.getPendingJob(2))
+    }
+
+    @Test
+    fun onlyAppsThatNeedNoQuestionGoInByThemselves() {
+        val self = update("Artifacts", "2")
+        val notes = update("Notes", "1.1")
+        val all = listOf(self, notes, notes.copy(packageName = "new", from = null), notes.copy(packageName = "key", otherKey = true), notes.copy(packageName = "watch", watch = true), notes.copy(packageName = "store"))
+        assertEquals(listOf(notes, self), QuietUpdates.able(all, self.packageName) { it != "store" })
+    }
+
+    @Test
+    fun aQuestionCallsTheInstallOff() = runBlocking {
+        assertTrue(QuietUpdates.withoutQuestion { null })
+        assertFalse(QuietUpdates.withoutQuestion { "Not enough free space" })
+        assertFalse(QuietUpdates.withoutQuestion { asked -> asked(); awaitCancellation() })
+    }
+
+    @Test
+    fun saysWhatWentInByItself() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        assertTrue(UpdateCheck.tellInstalled(app, listOf(update("Notes", "1.1"), update("Chess", "3"))))
+        val shown = shadowOf(manager).allNotifications.single().extras
+        assertEquals("Updated 2 apps", shown.getCharSequence("android.title").toString())
+        assertEquals("Notes 1.1, Chess 3", shown.getCharSequence("android.text").toString())
+        UpdateCheck.clear(app)
+        assertTrue(shadowOf(manager).allNotifications.isEmpty())
     }
 
     /** What is known of a file is not read again, and what a release says goes along. */

@@ -25,7 +25,11 @@ Tap an app to read what is new in its latest release. *Share* there shows a QR c
 app, which works without Artifacts, and sends the link to one that is further away.
 
 With *Settings → Updates and installing → Tell me about updates* the app looks once a day and shows a notification, once
-for each new version. It installs nothing by itself.
+for each new version.
+
+*Update while charging*, in the same place, lets updates go in by themselves while the phone charges on Wi-Fi and nobody
+uses it. It is off unless you turn it on, and covers only apps that Artifacts has installed or updated before, because
+Android asks about all others. It never adds an app and never deletes one.
 
 ### On a watch
 

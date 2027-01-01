@@ -1,0 +1,1 @@
+Updates can go in by themselves while the phone charges on Wi-Fi and nobody uses it. Turn on "Update while charging" in Settings, under Updates and installing. It covers apps that Artifacts has installed or updated before.
